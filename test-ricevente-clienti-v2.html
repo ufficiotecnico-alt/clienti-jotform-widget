@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ricevente Clienti V2</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:4px;padding:4px;font:13px Arial,sans-serif;color:#26313b}label{display:block;font-weight:600}select{font:16px Arial;max-width:100%;margin:4px 0}#status{margin-top:5px;font-size:12px;line-height:1.35;overflow-wrap:anywhere}#status.error{color:#a61b1b} [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<strong id="title">Ricevente Clienti V2</strong>
+<label id="roleLabel" hidden>Ruolo del ricevente
+<select id="role"><option value="riepilogo">Dati cliente</option></select>
+</label>
+<div id="status" role="status">Attesa Jotform…</div>
+<script>
+(function(){
+  const KEY='orved_clienti_v2_263492438674368', SYNC=KEY+':sync';
+  const labels={riepilogo:'Dati cliente'};
+  const select=document.getElementById('role'),status=document.getElementById('status'),title=document.getElementById('title'),roleLabel=document.getElementById('roleLabel');
+  const fixedRole='riepilogo';
+  let role=Object.hasOwn(labels,fixedRole)?fixedRole:'',value='',sent=null,ready=false,gotFresh=false,seq=0;
+  function show(message,error=false){status.textContent=message;status.classList.toggle('error',error);resize();}
+  function resize(){if(ready&&typeof JFCustomWidget.requestFrameResize==='function')JFCustomWidget.requestFrameResize({height:Math.ceil(document.body.getBoundingClientRect().height)+12});}
+  function send(next,force=false){value=next;if(ready&&(force||sent!==next)){JFCustomWidget.sendData({value:next});sent=next;}}
+  function receive(raw,force=false){
+    if(!ready||!role||!raw)return;
+    try{
+      const data=JSON.parse(raw);
+      if(data.version!==1||typeof data[role]!=='string')throw Error('Formato ponte non valido');
+      gotFresh=true;send(data[role],force);
+      show(data[role]?'Dati ricevuti ('+data[role].length+' caratteri).':'Valore vuoto ricevuto.');
+    }catch(error){show('Errore nella ricezione dei dati.',true);}
+  }
+  function requestSync(){
+    if(!ready||!role)return;
+    gotFresh=false;send('',true);show('In attesa del mittente Clienti V2…');
+    try{sessionStorage.setItem(SYNC,JSON.stringify({role,nonce:Date.now()+':'+Math.random()+':'+(++seq)}));}
+    catch(error){show('Comunicazione locale non disponibile.',true);}
+  }
+  function assign(next){
+    role=Object.hasOwn(labels,next)?next:'';
+    select.value=role;title.textContent=role?'Ricevente — '+labels[role]:'Ricevente Clienti V2';
+    if(ready){if(role)requestSync();else{send('',true);show('Selezionare il ruolo.');}}
+  }
+  roleLabel.hidden=!!role;
+  select.addEventListener('change',()=>assign(select.value));
+  assign(role);
+  if(!window.JFCustomWidget){show('Aprire all’interno di JotForm.');return;}
+  JFCustomWidget.subscribe('ready',()=>{
+    ready=true;
+    window.addEventListener('storage',event=>{
+      if(event.key===KEY&&event.storageArea===sessionStorage)receive(event.newValue);
+    });
+    if(role)requestSync();else show('Selezionare il ruolo.');
+  });
+  JFCustomWidget.subscribe('submit',()=>{
+    // Se il mittente ha già risposto, leggi anche l'ultimissimo aggiornamento dal ponte.
+    if(gotFresh){try{receive(sessionStorage.getItem(KEY));}catch(error){show('Errore nella lettura finale.',true);}}
+    JFCustomWidget.sendSubmit({valid:true,value});
+  });
+})();
+</script>
+</body></html>
