@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORVED – Clienti protetti TEST V1</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:10px;font:14px/1.45 Arial,sans-serif;color:#202b35;background:transparent;overflow-wrap:anywhere}
+main{border:1px solid #d5dce1;border-radius:10px;padding:14px;background:#fff}
+h2{font-size:17px;margin:0 0 12px;color:#a52329}
+label{display:block;font-weight:600;margin:8px 0 4px}
+input,button{font:inherit;min-height:44px;border-radius:6px;max-width:100%}
+input{width:100%;border:1px solid #919aa4;padding:9px;font-size:16px;background:white;color:#202b35}
+button{border:1px solid #a52329;background:#a52329;color:white;font-weight:600;padding:9px 14px;cursor:pointer}
+button.secondary{color:#283b4b;background:white;border-color:#a6b0ba}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
+.row{display:flex;align-items:end;gap:8px;margin-top:8px;flex-wrap:wrap}
+.row>div{flex:1;min-width:170px}.row button{flex:0 0 auto}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.actions>button{flex:1}
+.notice{padding:9px 10px;background:#f0f4f7;border-radius:6px;margin:10px 0 0;color:#42505e}
+.notice.ok{background:#e8f3eb;color:#245b37}.notice.bad{background:#fff0ef;color:#902026}
+small{display:block;color:#54606b;margin-top:6px}
+p{margin:6px 0}strong{font-weight:700}
+.result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
+[hidden]{display:none!important}
+@media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
+</style></head><body><main><h2>CLIENTI — LETTURA PROTETTA TEST V1</h2>
+<div class="row"><div><label for="query">Cerca cliente di collaudo</label><input id="query" type="search" autocomplete="off" maxlength="120" placeholder="Cliente, ragione sociale…"></div><button id="check" type="button">Verifica accesso</button></div>
+<p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione.</p><div id="results" aria-live="polite"></div></main><script>
+(function(){
+"use strict";
+
+const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
+const KEY='ORVED_AUTH_BRIDGE_TEST_V1';
+const $=id=>document.getElementById(id);
+let ready=false;
+function resize(){if(ready&&window.JFCustomWidget&&typeof JFCustomWidget.requestFrameResize==='function'){JFCustomWidget.requestFrameResize({height:Math.ceil(document.body.getBoundingClientRect().height)+8});}}
+function status(message,kind=''){const el=$('status');el.textContent=message;el.className='notice'+(kind?' '+kind:'');resize();}
+function testStorage(){const key=KEY+':probe';sessionStorage.setItem(key,'1');sessionStorage.removeItem(key);}
+function readSession(){
+  const raw=sessionStorage.getItem(KEY);
+  if(!raw)return null;
+  let s;try{s=JSON.parse(raw);}catch(_){sessionStorage.removeItem(KEY);return null;}
+  if(!s||typeof s.token!=='string'||!(/^[a-f0-9]{64}\.[a-f0-9]{64}$/).test(s.token)||!Number.isFinite(s.until)||s.until<=Date.now()){
+    sessionStorage.removeItem(KEY);return null;
+  }
+  return s;
+}
+function clearIfCurrent(token){const s=readSession();if(s&&s.token===token)sessionStorage.removeItem(KEY);}
+async function call(action,params={}){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),30000);
+  try{
+    const response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',body:new URLSearchParams({action,...params}),signal:controller.signal});
+    if(!response.ok)throw Error('HTTP');
+    const data=await response.json();
+    if(!data||typeof data.ok!=='boolean')throw Error('Risposta non valida');
+    return data;
+  }finally{clearTimeout(timer);}
+}
+function initWidget(){
+  if(window.JFCustomWidget){
+    JFCustomWidget.subscribe('ready',()=>{ready=true;resize();});
+    // Nessun codice, token, nome o dato del cliente viene scritto nella risposta Jotform.
+    JFCustomWidget.subscribe('submit',()=>JFCustomWidget.sendSubmit({valid:true,value:''}));
+  }
+  if(window.ResizeObserver)new ResizeObserver(resize).observe(document.body);
+}
+
+
+let storageOK=false,seen='',last=0,seq=0,busy=false;
+function clearResults(){$('results').replaceChildren();resize();}
+function storageFailure(){storageOK=false;seq++;busy=false;clearResults();$('check').disabled=true;status('Memoria della scheda non disponibile. Nessun dato visualizzato.','bad');}
+function results(rows){
+ clearResults();
+ for(const row of rows){
+   const el=document.createElement('div');el.className='result';
+   const head=document.createElement('strong');head.textContent=String(row.Nome_Insegna||'Cliente');
+   const company=document.createElement('p');company.textContent=String(row.Ragione_Sociale||'');
+   const address=document.createElement('small');address.textContent=[row.Indirizzo,row.CAP,row.Citta].filter(Boolean).join(' — ');
+   el.append(head,company,address);$('results').append(el);
+ }
+ resize();
+}
+async function check(force=false){
+ if(!storageOK)return;
+ let s;try{s=readSession();}catch(_){storageFailure();return;}
+ const token=s?s.token:'';
+ if(busy&&token===seen&&!force)return;
+ seen=token;last=Date.now();
+ if(!token&&!force){
+  seq++;busy=false;$('check').disabled=false;clearResults();status('In attesa di autenticazione. Dati non disponibili.');return;
+ }
+ const currentSeq=++seq, query=$('query').value.trim();
+ busy=true;$('check').disabled=true;clearResults();status('Verifica accesso in corso…');
+ try{
+  // Anche prima del login, il pulsante esegue un vero POST senza token per verificare il rifiuto del server.
+  const response=await call('clienti',{token,q:query});
+  const active=readSession();
+  if(currentSeq!==seq||(active?active.token:'')!==token)return;
+  if(response.ok===true&&token&&response.ambiente==='TEST'&&Array.isArray(response.results)){
+    results(response.results);status(response.results.length?'Accesso autorizzato — '+response.results.length+' cliente/i di collaudo.':'Accesso autorizzato — nessun risultato.','ok');
+  }else if(response.ok===false&&response.errore&&response.errore.includes('Accesso negato')){
+    if(token)clearIfCurrent(token);seen='';clearResults();status('Accesso negato dal server. Nessun dato visualizzato.','bad');
+  }else{status('Lettura non confermata. Nessun dato visualizzato.','bad');}
+ }catch(_){if(currentSeq===seq){clearResults();status('Comunicazione con il servizio non riuscita. Nessun dato visualizzato.','bad');}}
+ finally{if(currentSeq===seq){busy=false;$('check').disabled=false;}}
+}
+$('check').onclick=()=>check(true);
+$('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();check(true);}});
+function watch(){
+ if(!storageOK)return;
+ try{const s=readSession(),token=s?s.token:'';
+ if(token!==seen){check(false);}
+ else if(token&&!busy&&Date.now()-last>=30000){check(false);}
+ }catch(_){storageFailure();}
+}
+initWidget();
+try{testStorage();storageOK=true;check(false);window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)watch();});setInterval(watch,1000);}catch(_){storageFailure();}
+
+})();
+</script></body></html>
