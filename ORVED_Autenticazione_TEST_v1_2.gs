@@ -1,0 +1,173 @@
+// ORVED — Autenticazione TEST v1.2
+// Prototipo isolato: NON collegare al database principale o ai widget.
+// Impostare ORVED_AUTH_SECRET nelle proprietà dello script (64 caratteri esadecimali).
+// ORVED_TEST_FEEDBACK=SI abilita messaggi differenziati esclusivamente per il collaudo privato.
+// Non pubblicare un deployment /exec con tale proprietà abilitata.
+const AUTH_HEADERS = ['ID_Utente','Nome_Cognome','Email','Ruolo','Attivo','Data_Scadenza','Max_Accessi','Accessi_Effettuati','Ultimo_Accesso'];
+const AUTH_TZ = 'Europe/Rome';
+const OTP_MS = 10 * 60 * 1000;
+const SESSION_MS = 8 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const REQUEST_MSG = 'Se l’indirizzo è autorizzato, riceverai un codice per email.';
+const DENIED = 'Accesso negato. Verifica che l’indirizzo sia autorizzato e il codice inserito sia corretto, non scaduto e non già utilizzato.';
+
+function inizializzaTest_() {
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('ORVED_TEST_DB_ID')) {
+    console.log('Database TEST già configurato: https://docs.google.com/spreadsheets/d/' + p.getProperty('ORVED_TEST_DB_ID') + '/edit');
+    return;
+  }
+  const ss = SpreadsheetApp.create('ORVED - UTENTI AUTORIZZATI TEST');
+  ss.setSpreadsheetTimeZone(AUTH_TZ);
+  const sh = ss.getSheets()[0].setName('UTENTI_AUTORIZZATI');
+  sh.getRange(1,1,1,9).setValues([AUTH_HEADERS]).setFontWeight('bold').setBackground('#1f4e78').setFontColor('#ffffff');
+  sh.setFrozenRows(1);
+  [130,220,280,150,90,150,120,165,190].forEach((w,i)=>sh.setColumnWidth(i+1,w));
+  sh.getRange('A2:E101').setNumberFormat('@');
+  sh.getRange('F2:F101').setNumberFormat('dd/mm/yyyy');
+  sh.getRange('G2:H101').setNumberFormat('0');
+  sh.getRange('I2:I101').setNumberFormat('dd/mm/yyyy hh:mm');
+  sh.getRange('D2:D101').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Amministratore','Tecnico'],true).setAllowInvalid(false).build());
+  sh.getRange('E2:E101').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['SI','NO'],true).setAllowInvalid(false).build());
+  sh.getRange('C2:C101').setDataValidation(SpreadsheetApp.newDataValidation().requireTextIsEmail().setAllowInvalid(false).build());
+  SpreadsheetApp.flush();
+  p.setProperty('ORVED_TEST_DB_ID',ss.getId());
+  console.log('Database TEST creato: ' + ss.getUrl());
+}
+
+// Queste quattro funzioni sono esposte all'interfaccia HTML dopo la rimozione dell'entry point di setup.
+function richiediCodice(email) { return locked_(() => requestOtp_(email)); }
+function verificaCodice(email,code) { return locked_(() => verifyOtp_(email,code)); }
+function verificaSessione(token) { return locked_(() => session_(token,false)); }
+function esci(token) { return locked_(() => session_(token,true)); }
+function doGet() { const mode=testFeedbackEnabled_()?'attivi':'neutri'; return HtmlService.createHtmlOutput(TEST_UI.replace('__AUTH_FEEDBACK_MODE__',mode)).setTitle('ORVED — Accesso TEST v1.2').addMetaTag('viewport','width=device-width, initial-scale=1'); }
+
+// Tutte le funzioni interne hanno suffisso "_" e non sono richiamabili dal client.
+function locked_(fn) {
+  const l = LockService.getScriptLock();
+  if (!l.tryLock(10000)) return {ok:false,messaggio:'Servizio occupato. Riprova.'};
+  try { return fn(); }
+  catch (_) { return {ok:false,messaggio:'Servizio momentaneamente non disponibile.'}; }
+  finally { l.releaseLock(); }
+}
+function props_() { return PropertiesService.getScriptProperties(); }
+function mac_(message) {
+  const secret = props_().getProperty('ORVED_AUTH_SECRET') || '';
+  if (!/^[0-9a-f]{64}$/i.test(secret)) throw Error('Configurazione mancante');
+  return Utilities.computeHmacSha256Signature(message,secret).map(b=>(b&255).toString(16).padStart(2,'0')).join('');
+}
+function norm_(x) { return String(x == null ? '' : x).trim(); }
+function mail_(x) {
+  const s = norm_(x).toLowerCase();
+  return s.length <= 254 && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(s) ? s : '';
+}
+function same_(a,b) {
+  if(typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d=0; for(let i=0;i<a.length;i++) d |= a.charCodeAt(i)^b.charCodeAt(i);
+  return d===0;
+}
+function json_(k,def) { const s=props_().getProperty(k); return s ? JSON.parse(s) : def; }
+function save_(k,v) { props_().setProperty(k,JSON.stringify(v)); }
+function key_(email) { return mac_('account:' + email); }
+function nowDate_(ms) { return Utilities.formatDate(new Date(ms),AUTH_TZ,'yyyy-MM-dd'); }
+function user_(email) {
+  if (!email) return null;
+  const id = props_().getProperty('ORVED_TEST_DB_ID');
+  if (!id) throw Error('Database TEST non configurato');
+  const ss = SpreadsheetApp.openById(id);
+  if (ss.getName() !== 'ORVED - UTENTI AUTORIZZATI TEST') throw Error('Database non consentito');
+  const sh = ss.getSheetByName('UTENTI_AUTORIZZATI');
+  if (!sh) throw Error('Foglio assente');
+  const rows = sh.getRange(1,1,Math.max(1,sh.getLastRow()),9).getValues();
+  if (!AUTH_HEADERS.every((h,i)=>h===rows[0][i])) throw Error('Intestazioni non valide');
+  const found = [];
+  for(let i=1;i<rows.length;i++) if(mail_(rows[i][2])===email) found.push(i);
+  if(found.length!==1) return null;
+  const index=found[0], row=rows[index];
+  const uid=norm_(row[0]), nome=norm_(row[1]), ruolo=norm_(row[3]);
+  if(!uid || !nome || rows.slice(1).filter(r=>norm_(r[0])===uid).length!==1) return null;
+  if(!['Amministratore','Tecnico'].includes(ruolo) || norm_(row[4])!=='SI') return null;
+  let date='';
+  if(row[5]!=='' && row[5]!=null) {
+    if(!(row[5] instanceof Date) || !Number.isFinite(row[5].getTime())) return null;
+    date=nowDate_(row[5].getTime());
+    if(nowDate_(Date.now())>date) return null;
+  }
+  const max=row[6]==='' || row[6]==null ? null : row[6];
+  const count=row[7]==='' || row[7]==null ? 0 : row[7];
+  if((max!==null && (!Number.isSafeInteger(max)||max<1)) || !Number.isSafeInteger(count)||count<0) return null;
+  return {sh,row:index+1,uid,nome,email,ruolo,date,max,count};
+}
+function allowedNew_(u) { return !!u && (u.max===null || u.count<u.max); }
+function denied_() { return {ok:false,messaggio:DENIED}; }
+function generic_() { return {ok:true,stato:'neutral',messaggio:REQUEST_MSG}; }
+
+// Impostazione server-side riservata al progetto TEST. Default disattivata.
+// Prima di qualunque pubblicazione /exec rimuovere questa proprietà o impostarla a NO.
+function testFeedbackEnabled_() {
+  return props_().getProperty('ORVED_TEST_FEEDBACK') === 'SI';
+}
+function requestFeedback_(status) {
+  if (!testFeedbackEnabled_()) return generic_();
+  if (status === 'sent') return {ok:true,stato:'success',messaggio:'Invio del codice effettuato. Controlla la posta in arrivo e lo spam.'};
+  if (status === 'unavailable') return {ok:false,stato:'error',messaggio:'Accesso non disponibile: indirizzo non riconosciuto o autorizzazione non valida. Verifica l’email o contatta l’amministratore.'};
+  if (status === 'rate') return {ok:false,stato:'error',messaggio:'Non è possibile inviare un nuovo codice in questo momento. Attendi almeno 60 secondi dall’ultima richiesta; se il problema persiste, contatta l’amministratore.'};
+  return {ok:false,stato:'error',messaggio:'Il codice non è stato inviato. Riprova più tardi o contatta l’amministratore.'};
+}
+
+function requestOtp_(input) {
+  const email=mail_(input), u=user_(email);
+  // Feedback dettagliato solo durante il collaudo privato.
+  if(!allowedNew_(u)) return requestFeedback_('unavailable');
+  const now=Date.now(), k=key_(email), pk='otp:'+k, rk='rate:'+k;
+  const requests=json_(rk,[]).filter(t=>t>now-HOUR_MS);
+  if(requests.length>=5 || (requests.length && now-requests[requests.length-1]<60000)) return requestFeedback_('rate');
+  const global=json_('rate:global',[]).filter(t=>t>now-DAY_MS);
+  if(global.length>=40 || MailApp.getRemainingDailyQuota()<1) return requestFeedback_('failed');
+  const nonce=Utilities.getUuid()+':'+Utilities.getUuid()+':'+now;
+  const code=String(parseInt(mac_('code:'+email+':'+nonce).slice(0,12),16)%1000000).padStart(6,'0');
+  save_(rk,requests.concat(now)); save_('rate:global',global.concat(now));
+  save_(pk,{uid:u.uid,hash:mac_('otp:'+email+':'+code+':'+nonce),nonce,until:now+OTP_MS,tries:0});
+  try {
+    MailApp.sendEmail({to:email,subject:'ORVED - Codice accesso TEST',body:'Il tuo codice di accesso TEST è '+code+'.\nValido per 10 minuti, una sola volta.\nSe non hai richiesto il codice, ignora questo messaggio.'});
+  } catch (_) { props_().deleteProperty(pk); return requestFeedback_('failed'); }
+  return requestFeedback_('sent');
+}
+function verifyOtp_(input,rawCode) {
+  const email=mail_(input), code=norm_(rawCode), u=user_(email);
+  if(!allowedNew_(u) || !/^\d{6}$/.test(code)) return denied_();
+  const k=key_(email), pk='otp:'+k, sk='session:'+k, ch=json_(pk,null), now=Date.now();
+  if(!ch || ch.uid!==u.uid || now>=ch.until || ch.tries>=5) return denied_();
+  // Consuma tentativi anche se il valore è errato.
+  if(!same_(ch.hash,mac_('otp:'+email+':'+code+':'+ch.nonce))) {
+    ch.tries++;
+    if(ch.tries>=5) props_().deleteProperty(pk); else save_(pk,ch);
+    return denied_();
+  }
+  props_().deleteProperty(pk);
+  // Ogni nuova sessione sostituisce la precedente dello stesso utente.
+  const token=k+'.'+mac_('token:'+email+':'+Utilities.getUuid()+':'+Utilities.getUuid()+':'+now);
+  const until=now+SESSION_MS;
+  // Scrittura e flush protetti da lock: nessun accesso contato per verifiche ordinarie.
+  u.sh.getRange(u.row,8,1,2).setValues([[u.count+1,new Date(now)]]);
+  SpreadsheetApp.flush();
+  save_(sk,{hash:mac_('session:'+token),email,uid:u.uid,until,number:u.count+1});
+  return {ok:true,token,nome:u.nome,ruolo:u.ruolo,accessi:u.count+1,max:u.max,scadenzaSessione:until};
+}
+function session_(raw,logout) {
+  const token=norm_(raw);
+  if(!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(token)) return denied_();
+  const k=token.split('.')[0], sk='session:'+k, s=json_(sk,null);
+  if(!s || !same_(s.hash,mac_('session:'+token))) return denied_();
+  if(logout) { props_().deleteProperty(sk); return {ok:true,messaggio:'Disconnesso.'}; }
+  const u=user_(s.email);
+  // Rilettura del foglio a ogni richiesta: blocco revoca, scadenza, ruolo o limite ridotto.
+  if(!u || u.uid!==s.uid || Date.now()>=s.until || u.count!==s.number || (u.max!==null && u.count>u.max)) {
+    props_().deleteProperty(sk);
+    return denied_();
+  }
+  return {ok:true,nome:u.nome,ruolo:u.ruolo,accessi:u.count,max:u.max,scadenzaSessione:s.until};
+}
+
+const TEST_UI = "<!doctype html>\n<html lang=\"it\"><head><meta charset=\"utf-8\"><style>\n*{box-sizing:border-box}body{font:16px system-ui,Arial,sans-serif;background:#f4f6f8;color:#182330;margin:0;padding:16px}.card{max-width:460px;margin:12px auto;background:#fff;border:1px solid #dfe3e8;border-radius:12px;padding:24px}h1{font-size:23px;margin:0 0 6px;color:#a52329}p{line-height:1.45;margin:8px 0}.version{font-size:13px;color:#52606d;margin:0 0 18px}label{display:block;font-weight:600;margin:18px 0 6px}input,button{width:100%;font:inherit;padding:12px;border-radius:8px}input{border:1px solid #8e9ba8}button{margin-top:12px;border:0;background:#a52329;color:white;font-weight:600;cursor:pointer}button.secondary{background:#edf1f5;color:#182330}button:disabled{opacity:.55;cursor:wait}.notice{margin:10px 0 0;padding:12px;border-radius:8px;border:1px solid #c9d4df;background:#f0f4f8;color:#223344;line-height:1.4;overflow-wrap:anywhere}.notice.success{background:#edf5ee;border-color:#c5ddca;color:#245b37}.notice.error{color:#a52329;background:#fff0f0;border-color:#e4b7ba}small{display:block;color:#52606d;margin-top:8px}.hidden,[hidden]{display:none!important}\n</style></head><body><main class=\"card\">\n<h1>ORVED 2000</h1><p>Accesso di collaudo</p><p class=\"version\">Versione 1.2 · Avvisi TEST: __AUTH_FEEDBACK_MODE__</p>\n<div id=\"login\">\n<label for=\"email\">Email autorizzata</label><input id=\"email\" type=\"email\" autocomplete=\"email\" placeholder=\"nome@dominio.it\">\n<button id=\"send\" type=\"button\">Richiedi codice</button><div id=\"requestMsg\" class=\"notice\" role=\"status\" aria-live=\"polite\" hidden></div>\n<label for=\"code\">Codice ricevuto</label><input id=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"6\" placeholder=\"6 cifre\">\n<button id=\"verify\" type=\"button\">Accedi</button><div id=\"verifyMsg\" class=\"notice\" role=\"status\" aria-live=\"polite\" hidden></div>\n<small>Il codice è monouso e scade dopo 10 minuti.</small>\n</div>\n<div id=\"account\" class=\"hidden\"><p id=\"identity\"></p><p id=\"counts\"></p><button id=\"check\" type=\"button\" class=\"secondary\">Verifica sessione</button><button id=\"logout\" type=\"button\" class=\"secondary\">Esci</button><div id=\"sessionMsg\" class=\"notice\" role=\"status\" aria-live=\"polite\" hidden></div></div>\n</main><script>\n(function(){\n  var token='';\n  var $=function(id){return document.getElementById(id)};\n  var buttons=Array.from(document.querySelectorAll('button'));\n  function busy(b){buttons.forEach(function(el){el.disabled=b})}\n  function msg(id,str,state){var el=$(id);el.textContent=str;el.className='notice '+(state||'neutral');el.hidden=false}\n  function hide(id){$(id).hidden=true;$(id).textContent=''}\n  function failed(id){return function(){busy(false);msg(id,'Impossibile completare la richiesta. Riprova.', 'error')}}\n  function clear(){\n    token='';$('login').classList.remove('hidden');$('account').classList.add('hidden');\n    $('code').value='';$('identity').textContent='';$('counts').textContent='';\n    hide('requestMsg');hide('verifyMsg');hide('sessionMsg')\n  }\n  function show(r){\n    $('login').classList.add('hidden');$('account').classList.remove('hidden');\n    $('identity').textContent=r.nome+' — '+r.ruolo;\n    $('counts').textContent='Sessioni autorizzate: '+r.accessi+(r.max===null?' (senza limite)':' / '+r.max);\n    msg('sessionMsg','Sessione valida. Scadenza: '+new Date(r.scadenzaSessione).toLocaleString('it-IT',{timeZone:'Europe/Rome'}),'success')\n  }\n  $('send').onclick=function(){\n    hide('verifyMsg');\n    if(!$('email').checkValidity()||!$('email').value){msg('requestMsg','Inserisci un indirizzo email valido.','error');return}\n    busy(true);msg('requestMsg','Richiesta in corso…','neutral');\n    google.script.run.withFailureHandler(failed('requestMsg')).withSuccessHandler(function(r){\n      busy(false);msg('requestMsg',r.messaggio,r.stato||(!r.ok?'error':'neutral'))\n    }).richiediCodice($('email').value)\n  };\n  $('verify').onclick=function(){\n    if(!$('email').checkValidity()||!$('email').value){msg('verifyMsg','Inserisci un indirizzo email valido.','error');return}\n    if(!/^\\d{6}$/.test($('code').value)){msg('verifyMsg','Inserisci le sei cifre del codice.','error');return}\n    busy(true);msg('verifyMsg','Verifica in corso…','neutral');\n    google.script.run.withFailureHandler(failed('verifyMsg')).withSuccessHandler(function(r){\n      busy(false);if(!r.ok){msg('verifyMsg',r.messaggio,'error');return}\n      token=r.token;$('code').value='';show(r)\n    }).verificaCodice($('email').value,$('code').value)\n  };\n  $('check').onclick=function(){\n    busy(true);msg('sessionMsg','Verifica in corso…','neutral');\n    google.script.run.withFailureHandler(failed('sessionMsg')).withSuccessHandler(function(r){\n      busy(false);if(!r.ok){clear();msg('verifyMsg',r.messaggio,'error');return}show(r)\n    }).verificaSessione(token)\n  };\n  $('logout').onclick=function(){\n    busy(true);\n    google.script.run.withFailureHandler(failed('sessionMsg')).withSuccessHandler(function(r){\n      busy(false);if(!r.ok){msg('sessionMsg',r.messaggio||'Disconnessione non riuscita.','error');return}\n      clear();msg('verifyMsg','Disconnesso.','neutral')\n    }).esci(token)\n  };\n})();\n</script></body></html>";
