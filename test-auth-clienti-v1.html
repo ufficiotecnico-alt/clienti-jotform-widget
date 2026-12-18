@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORVED – Clienti protetti TEST V1</title>
+<title>ORVED – Clienti protetti TEST V1.1</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -24,9 +24,28 @@ p{margin:6px 0}strong{font-weight:700}
 .result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
 [hidden]{display:none!important}
 @media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
-</style></head><body><main><h2>CLIENTI — LETTURA PROTETTA TEST V1</h2>
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}.form-grid .wide{grid-column:1/-1}.form-grid label{margin:0 0 4px}#newPanel{border-top:1px solid #d5dce1;margin-top:12px;padding-top:12px}#results{max-height:300px;overflow:auto}.compact{margin-top:8px}.email-line{font-size:12px;color:#42505e}textarea{width:100%;min-height:60px;border:1px solid #919aa4;border-radius:6px;padding:8px;resize:vertical;font:inherit}@media(max-width:420px){.form-grid{grid-template-columns:1fr}}
+</style></head><body><main><h2>CLIENTI — LETTURA E REGISTRAZIONE PROTETTA TEST V1.1</h2>
 <div class="row"><div><label for="query">Cerca cliente di collaudo</label><input id="query" type="search" autocomplete="off" maxlength="120" placeholder="Cliente, ragione sociale…"></div><button id="check" type="button">Verifica accesso</button></div>
-<p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione.</p><div id="results" aria-live="polite"></div></main><script>
+<p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione.</p>
+<div id="results" aria-live="polite"></div>
+<button id="new" type="button" class="secondary compact" hidden>+ Aggiungi cliente fittizio</button>
+<p id="saveStatus" class="notice" role="status" hidden></p>
+<div id="newPanel" hidden>
+<div class="form-grid">
+<div><label for="name">Nome / Insegna *</label><input id="name" maxlength="160" autocomplete="off"></div>
+<div><label for="company">Ragione sociale *</label><input id="company" maxlength="180" autocomplete="off"></div>
+<div class="wide"><label for="address">Indirizzo *</label><input id="address" maxlength="200" autocomplete="off"></div>
+<div><label for="cap">CAP</label><input id="cap" maxlength="12" inputmode="numeric" autocomplete="off"></div>
+<div><label for="city">Comune / Città</label><input id="city" maxlength="100" autocomplete="off"></div>
+<div><label for="province">Provincia</label><input id="province" maxlength="50" autocomplete="off"></div>
+<div class="wide"><label for="email">Email punto vendita</label><input id="email" type="email" maxlength="254" autocomplete="off" placeholder="negozio@example.invalid"></div>
+<div class="wide"><label for="adminEmail">Email amministrazione</label><input id="adminEmail" type="email" maxlength="254" autocomplete="off" placeholder="amministrazione@example.invalid"></div>
+<div class="wide"><label for="notes">Note</label><textarea id="notes" maxlength="500"></textarea></div>
+</div>
+<small>Solo dati fittizi. Usa esclusivamente email @example.invalid. Nessuna email sarà inviata.</small>
+<div class="actions"><button id="save" type="button">Registra cliente</button><button id="cancel" class="secondary" type="button">Annulla</button></div>
+</div></main><script>
 (function(){
 "use strict";
 
@@ -68,55 +87,89 @@ function initWidget(){
 }
 
 
-let storageOK=false,seen='',last=0,seq=0,busy=false;
+
+let storageOK=false,seen='',last=0,seq=0,busy=false,canCreate=false;
+const inputs={Nome_Insegna:'name',Ragione_Sociale:'company',Indirizzo:'address',CAP:'cap',Citta:'city',Provincia:'province',Note:'notes',Email:'email',Email_Amministrazione:'adminEmail'};
 function clearResults(){$('results').replaceChildren();resize();}
-function storageFailure(){storageOK=false;seq++;busy=false;clearResults();$('check').disabled=true;status('Memoria della scheda non disponibile. Nessun dato visualizzato.','bad');}
+function saveStatus(msg,kind=''){const el=$('saveStatus');el.textContent=msg;el.className='notice'+(kind?' '+kind:'');el.hidden=!msg;resize();}
+function clearDraft(){for(const id of Object.values(inputs))$(id).value='';$('newPanel').hidden=true;saveStatus('');}
+function createPermission(yes){canCreate=!!yes;$('new').hidden=!canCreate;if(!canCreate)clearDraft();resize();}
+function setBusy(next){busy=next;$('check').disabled=next;$('save').disabled=next;$('cancel').disabled=next;$('new').disabled=next;for(const id of Object.values(inputs))$(id).disabled=next;}
+function storageFailure(){storageOK=false;seq++;setBusy(false);clearResults();createPermission(false);$('check').disabled=true;status('Memoria della scheda non disponibile. Nessun dato visualizzato.','bad');}
 function results(rows){
  clearResults();
  for(const row of rows){
    const el=document.createElement('div');el.className='result';
    const head=document.createElement('strong');head.textContent=String(row.Nome_Insegna||'Cliente');
    const company=document.createElement('p');company.textContent=String(row.Ragione_Sociale||'');
-   const address=document.createElement('small');address.textContent=[row.Indirizzo,row.CAP,row.Citta].filter(Boolean).join(' — ');
-   el.append(head,company,address);$('results').append(el);
+   const address=document.createElement('small');address.textContent=[row.Indirizzo,row.CAP,row.Citta,row.Provincia].filter(Boolean).join(' — ');
+   el.append(head,company,address);
+   for(const [key,label] of [['Email','Punto vendita'],['Email_Amministrazione','Amministrazione']]){
+     if(row[key]){const e=document.createElement('p');e.className='email-line';e.textContent=label+': '+String(row[key]);el.append(e);}
+   }
+   $('results').append(el);
  }
  resize();
 }
+function denied(response){return response.ok===false&&typeof response.errore==='string'&&response.errore.includes('Accesso negato');}
+function activeToken(){const s=readSession();return s?s.token:'';}
+function expire(token){if(token)clearIfCurrent(token);seen='';clearResults();createPermission(false);status('Accesso negato dal server. Nessun dato visualizzato.','bad');}
 async function check(force=false){
  if(!storageOK)return;
- let s;try{s=readSession();}catch(_){storageFailure();return;}
- const token=s?s.token:'';
- if(busy&&token===seen&&!force)return;
+ let token;try{token=activeToken();}catch(_){storageFailure();return;}
+ if(busy&&token===seen)return;
+ if(token!==seen){clearDraft();createPermission(false);}
  seen=token;last=Date.now();
  if(!token&&!force){
-  seq++;busy=false;$('check').disabled=false;clearResults();status('In attesa di autenticazione. Dati non disponibili.');return;
+  seq++;setBusy(false);clearResults();createPermission(false);status('In attesa di autenticazione. Dati non disponibili.');return;
  }
  const currentSeq=++seq, query=$('query').value.trim();
- busy=true;$('check').disabled=true;clearResults();status('Verifica accesso in corso…');
+ setBusy(true);clearResults();status('Verifica accesso in corso…');
  try{
-  // Anche prima del login, il pulsante esegue un vero POST senza token per verificare il rifiuto del server.
   const response=await call('clienti',{token,q:query});
-  const active=readSession();
-  if(currentSeq!==seq||(active?active.token:'')!==token)return;
+  if(currentSeq!==seq||activeToken()!==token)return;
   if(response.ok===true&&token&&response.ambiente==='TEST'&&Array.isArray(response.results)){
-    results(response.results);status(response.results.length?'Accesso autorizzato — '+response.results.length+' cliente/i di collaudo.':'Accesso autorizzato — nessun risultato.','ok');
-  }else if(response.ok===false&&response.errore&&response.errore.includes('Accesso negato')){
-    if(token)clearIfCurrent(token);seen='';clearResults();status('Accesso negato dal server. Nessun dato visualizzato.','bad');
-  }else{status('Lettura non confermata. Nessun dato visualizzato.','bad');}
- }catch(_){if(currentSeq===seq){clearResults();status('Comunicazione con il servizio non riuscita. Nessun dato visualizzato.','bad');}}
- finally{if(currentSeq===seq){busy=false;$('check').disabled=false;}}
+    results(response.results);createPermission(response.capabilities?.aggiungicliente===true);
+    status(response.results.length?'Accesso autorizzato — '+response.results.length+' cliente/i di collaudo.':'Accesso autorizzato — nessun risultato.','ok');
+  }else if(denied(response)){expire(token);}
+  else{createPermission(false);status('Lettura non confermata. Nessun dato visualizzato.','bad');}
+ }catch(_){if(currentSeq===seq){clearResults();createPermission(false);status('Comunicazione con il servizio non riuscita. Nessun dato visualizzato.','bad');}}
+ finally{if(currentSeq===seq)setBusy(false);}
 }
 $('check').onclick=()=>check(true);
 $('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();check(true);}});
+$('new').onclick=()=>{if(canCreate&&!busy){saveStatus('');$('newPanel').hidden=false;resize();}};
+$('cancel').onclick=()=>{if(!busy)clearDraft();resize();};
+$('save').onclick=async()=>{
+ if(!storageOK||busy||!canCreate)return;
+ let token;try{token=activeToken();}catch(_){storageFailure();return;}
+ if(!token||token!==seen){check(false);return;}
+ const payload={};for(const [field,id] of Object.entries(inputs))payload[field]=$(id).value.trim();
+ if(!payload.Nome_Insegna||!payload.Ragione_Sociale||!payload.Indirizzo){saveStatus('Compila i tre campi obbligatori.','bad');return;}
+ for(const field of ['Email','Email_Amministrazione']){
+   if(payload[field]&&(!$(inputs[field]).checkValidity()||!payload[field].toLowerCase().endsWith('@example.invalid'))){saveStatus('Usa solo indirizzi email fittizi @example.invalid.','bad');return;}
+ }
+ const mySeq=++seq;
+ setBusy(true);saveStatus('Registrazione in corso…');
+ try{
+  const r=await call('aggiungicliente',{...payload,token});
+  if(mySeq!==seq||activeToken()!==token)return;
+  if(denied(r)){expire(token);return;}
+  if(r.ok===true&&r.ambiente==='TEST'&&typeof r.ID_Cliente==='string'&&r.ID_Cliente){
+    clearDraft();$('query').value=payload.Nome_Insegna;
+    saveStatus('Cliente fittizio registrato.','ok');setBusy(false);await check(true);
+  }else{saveStatus(r.errore||'Registrazione non confermata. Controlla l’elenco prima di riprovare.','bad');}
+ }catch(_){if(mySeq===seq)saveStatus('Registrazione non confermata. Controlla l’elenco prima di riprovare.','bad');}
+ finally{if(mySeq===seq)setBusy(false);}
+};
 function watch(){
  if(!storageOK)return;
- try{const s=readSession(),token=s?s.token:'';
+ try{const token=activeToken();
  if(token!==seen){check(false);}
  else if(token&&!busy&&Date.now()-last>=30000){check(false);}
  }catch(_){storageFailure();}
 }
 initWidget();
 try{testStorage();storageOK=true;check(false);window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)watch();});setInterval(watch,1000);}catch(_){storageFailure();}
-
 })();
 </script></body></html>
