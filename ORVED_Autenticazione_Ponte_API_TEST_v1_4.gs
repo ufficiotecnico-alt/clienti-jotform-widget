@@ -2,7 +2,7 @@
 // Prototipo isolato: NON collegare al database principale o ai widget.
 // Impostare ORVED_AUTH_SECRET nelle proprietà dello script (64 caratteri esadecimali).
 // Endpoint di collaudo: non contiene dati aziendali.
-// ORVED_TEST_FEEDBACK=SI abilita il feedback solo per il collaudo; lasciare NO altrimenti.
+// ORVED_TEST_FEEDBACK_V14=SI abilita il feedback solo per il collaudo; lasciare NO altrimenti.
 // ATTENZIONE: il feedback positivo/negativo permette di distinguere gli account abilitati. Non usare sulla API aziendale pubblica.
 const AUTH_HEADERS = ['ID_Utente','Nome_Cognome','Email','Ruolo','Attivo','Data_Scadenza','Max_Accessi','Accessi_Effettuati','Ultimo_Accesso'];
 const AUTH_TZ = 'Europe/Rome';
@@ -158,7 +158,7 @@ function denied_() { return {ok:false,messaggio:DENIED}; }
 function generic_() { return {ok:true,stato:'neutral',messaggio:REQUEST_MSG}; }
 
 // La modalita neutra resta il comportamento predefinito.
-function feedbackTest_() { return props_().getProperty('ORVED_TEST_FEEDBACK') === 'SI'; }
+function feedbackTest_() { return props_().getProperty('ORVED_TEST_FEEDBACK_V14') === 'SI'; }
 function requestFeedback_(status) {
   if (!feedbackTest_()) return generic_();
   if (status === 'sent') return {ok:true,stato:'success',messaggio:'Richiesta di invio accettata. Controlla la tua casella email, anche la posta indesiderata.'};
