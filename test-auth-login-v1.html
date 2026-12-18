@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORVED – Accesso tecnico TEST V1</title>
+<title>ORVED – Accesso tecnico TEST V1.1</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -24,7 +24,7 @@ p{margin:6px 0}strong{font-weight:700}
 .result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
 [hidden]{display:none!important}
 @media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
-</style></head><body><main><h2>ACCESSO TECNICO — TEST V1</h2>
+</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.1</h2>
 <div id="login">
 <label for="email">Email autorizzata</label>
 <div class="row"><div><input id="email" type="email" required autocomplete="email" maxlength="254" placeholder="nome@dominio.it"></div><button id="request" type="button">Richiedi codice</button></div>
@@ -110,7 +110,13 @@ $('request').onclick=async()=>{
  if(busy||!storageOK)return;
  if(!validEmail()){status('Inserisci un indirizzo email valido.','bad');return;}
  setBusy(true);status('Richiesta in corso…');
- try{const r=await call('richiedicodice',{email:$('email').value.trim()});status(r.ok?'Se l’indirizzo è autorizzato, riceverai un codice per email.':'Richiesta non completata. Riprova più tardi.',r.ok?'':'bad');}
+ try{
+   const r=await call('richiedicodice',{email:$('email').value.trim()});
+   if(r.stato==='success'&&r.ok){status(r.messaggio||'Richiesta di invio accettata. Controlla la posta.','ok');}
+   else if(r.stato==='error'&&!r.ok){status(r.messaggio||'Codice non inviato. Verifica l’abilitazione del tuo account.','bad');}
+   else if(r.ok){status('Richiesta ricevuta. Il codice viene inviato solo agli account autorizzati. Se non arriva entro un minuto, verifica la posta indesiderata e contatta l’ufficio tecnico.');}
+   else {status('Richiesta non completata. Riprova più tardi.','bad');}
+ }
  catch(_){status('Comunicazione con il servizio non riuscita. Riprova.','bad');}
  finally{setBusy(false);}
 };
