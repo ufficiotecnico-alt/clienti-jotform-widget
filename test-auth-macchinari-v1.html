@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ORVED — Macchinari protetti TEST V1.0</title><script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:10px;font:14px/1.45 Arial,sans-serif;color:#202b35;background:transparent;overflow-wrap:anywhere}
+main{border:1px solid #d5dce1;border-radius:10px;padding:14px;background:#fff}
+h2{font-size:17px;margin:0 0 12px;color:#a52329}
+label{display:block;font-weight:600;margin:8px 0 4px}
+input,button{font:inherit;min-height:44px;border-radius:6px;max-width:100%}
+input{width:100%;border:1px solid #919aa4;padding:9px;font-size:16px;background:white;color:#202b35}
+button{border:1px solid #a52329;background:#a52329;color:white;font-weight:600;padding:9px 14px;cursor:pointer}
+button.secondary{color:#283b4b;background:white;border-color:#a6b0ba}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
+.row{display:flex;align-items:end;gap:8px;margin-top:8px;flex-wrap:wrap}
+.row>div{flex:1;min-width:170px}.row button{flex:0 0 auto}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.actions>button{flex:1}
+.notice{padding:9px 10px;background:#f0f4f7;border-radius:6px;margin:10px 0 0;color:#42505e}
+.notice.ok{background:#e8f3eb;color:#245b37}.notice.bad{background:#fff0ef;color:#902026}
+small{display:block;color:#54606b;margin-top:6px}
+p{margin:6px 0}strong{font-weight:700}
+.result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
+[hidden]{display:none!important}
+@media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}.form-grid .wide{grid-column:1/-1}.form-grid label{margin:0 0 4px}#newPanel{border-top:1px solid #d5dce1;margin-top:12px;padding-top:12px}#results{max-height:300px;overflow:auto}.compact{margin-top:8px}.email-line{font-size:12px;color:#42505e}textarea{width:100%;min-height:60px;border:1px solid #919aa4;border-radius:6px;padding:8px;resize:vertical;font:inherit}@media(max-width:420px){.form-grid{grid-template-columns:1fr}}
+</style><style>select{font:inherit;font-size:16px;min-height:44px;width:100%;border:1px solid #919aa4;border-radius:6px;padding:8px;color:#202b35;background:white}.row>div{min-width:0;flex:1 1 220px}select:focus-visible{outline:2px solid #356c9d;outline-offset:2px}</style></head><body>
+<main>
+<h2>MACCHINARI — CONSULTAZIONE PROTETTA TEST V1.0</h2>
+<div class="row"><div><label for="customer">Cliente di collaudo</label><select id="customer" disabled><option value="">Seleziona un cliente</option></select></div><button id="check" type="button" disabled>Verifica accesso</button></div>
+<p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione.</p>
+<div id="results" aria-live="polite"></div>
+</main><script>
+(function(){
+"use strict";
+const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
+const KEY='ORVED_AUTH_BRIDGE_TEST_V1';
+const $=id=>document.getElementById(id);
+let ready=false;
+function resize(){if(ready&&window.JFCustomWidget&&typeof JFCustomWidget.requestFrameResize==='function'){JFCustomWidget.requestFrameResize({height:Math.ceil(document.body.getBoundingClientRect().height)+8});}}
+function status(message,kind=''){const el=$('status');el.textContent=message;el.className='notice'+(kind?' '+kind:'');resize();}
+function testStorage(){const key=KEY+':probe';sessionStorage.setItem(key,'1');sessionStorage.removeItem(key);}
+function readSession(){
+  const raw=sessionStorage.getItem(KEY);
+  if(!raw)return null;
+  let s;try{s=JSON.parse(raw);}catch(_){sessionStorage.removeItem(KEY);return null;}
+  if(!s||typeof s.token!=='string'||!(/^[a-f0-9]{64}\.[a-f0-9]{64}$/).test(s.token)||!Number.isFinite(s.until)||s.until<=Date.now()){
+    sessionStorage.removeItem(KEY);return null;
+  }
+  return s;
+}
+function clearIfCurrent(token){const s=readSession();if(s&&s.token===token)sessionStorage.removeItem(KEY);}
+async function call(action,params={}){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),30000);
+  try{
+    const response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',body:new URLSearchParams({action,...params}),signal:controller.signal});
+    if(!response.ok)throw Error('HTTP');
+    const data=await response.json();
+    if(!data||typeof data.ok!=='boolean')throw Error('Risposta non valida');
+    return data;
+  }finally{clearTimeout(timer);}
+}
+function initWidget(){
+  if(window.JFCustomWidget){
+    JFCustomWidget.subscribe('ready',()=>{ready=true;resize();});
+    // Nessun codice, token, nome o dato del cliente viene scritto nella risposta Jotform.
+    JFCustomWidget.subscribe('submit',()=>JFCustomWidget.sendSubmit({valid:true,value:''}));
+  }
+  if(window.ResizeObserver)new ResizeObserver(resize).observe(document.body);
+}
+
+
+
+
+let storageOK=false,seen='',last=0,seq=0,busy=false;
+const select=$('customer');
+function tokenNow(){const s=readSession();return s?s.token:'';}
+function clearMachines(){$('results').replaceChildren();resize();}
+function clearClients(){select.replaceChildren();let option=document.createElement('option');option.value='';option.textContent='Seleziona un cliente';select.append(option);select.value='';select.disabled=true;clearMachines();}
+function setBusy(next){busy=next;$('check').disabled=next||!storageOK||!seen;select.disabled=next||!seen||select.options.length<=1;}
+function storageFailure(){storageOK=false;seq++;seen='';clearClients();setBusy(false);status('Memoria della scheda non disponibile. Nessun dato visualizzato.','bad');}
+function denied(response){return response.ok===false&&typeof response.errore==='string'&&response.errore.includes('Accesso negato');}
+function expire(token){if(token)clearIfCurrent(token);seen='';seq++;clearClients();setBusy(false);status('Accesso negato dal server. Effettua nuovamente il login.','bad');}
+function sameRequest(number,token){return number===seq&&tokenNow()===token;}
+function clients(rows,previous){
+ clearClients();
+ const ids=new Set();
+ for(const row of rows){
+   const id=String(row.ID_Cliente||'');
+   if(row.Attivo!=='SI'||!/^[1-9]\d{0,8}$/.test(id)||ids.has(id))continue;
+   ids.add(id);const el=document.createElement('option');el.value=id;el.textContent=[row.Nome_Insegna,row.Indirizzo,row.Citta].filter(Boolean).join(' — ');select.append(el);
+ }
+ if(ids.has(previous))select.value=previous;
+}
+function showMachines(rows){
+ clearMachines();
+ for(const m of rows){
+   const el=document.createElement('div');el.className='result';
+   const head=document.createElement('strong');head.textContent=[m.Marca,m.Descrizione].filter(Boolean).join(' — ');
+   const model=document.createElement('p');model.textContent=String(m.Modello||'');
+   const serial=document.createElement('small');serial.textContent='Matricola: '+String(m.Matricola||'Non disponibile');el.append(head,model,serial);$('results').append(el);
+ }
+ resize();
+}
+async function loadMachines(token,cid,n){
+ clearMachines();
+ if(!cid){status('Accesso autorizzato. Seleziona un cliente.','ok');return;}
+ status('Caricamento macchinari…');
+ const r=await call('macchinari',{token,ID_Cliente:cid});
+ if(!sameRequest(n,token))return;
+ if(denied(r)){expire(token);return;}
+ if(r.ok!==true||r.ambiente!=='TEST'||String(r.ID_Cliente)!==cid||!Array.isArray(r.results)){status('Lettura macchinari non confermata. Verifica che il ponte API sia V1.6.','bad');return;}
+ showMachines(r.results);const count=r.results.length;
+ status(count===0?'Accesso autorizzato — nessun macchinario attualmente associato.':'Accesso autorizzato — '+count+(count===1?' macchinario associato.':' macchinari associati.'),'ok');
+}
+async function refresh(){
+ if(!storageOK)return;
+ let token;try{token=tokenNow();}catch(_){storageFailure();return;}
+ if(busy&&token===seen)return;
+ const previous=token===seen?select.value:'';
+ seen=token;last=Date.now();const n=++seq;clearClients();
+ if(!token){setBusy(false);status('In attesa di autenticazione. Dati non disponibili.');return;}
+ setBusy(true);status('Verifica accesso in corso…');
+ try{
+   const r=await call('clienti',{token,q:''});
+   if(!sameRequest(n,token))return;
+   if(denied(r)){expire(token);return;}
+   if(r.ok!==true||r.ambiente!=='TEST'||!Array.isArray(r.results)){status('Lettura clienti non confermata.','bad');return;}
+   clients(r.results,previous);
+   await loadMachines(token,select.value,n);
+ }catch(_){if(n===seq){clearClients();status('Comunicazione con il servizio non riuscita. Nessun dato visualizzato.','bad');}}
+ finally{if(n===seq)setBusy(false);}
+}
+async function changeClient(){
+ if(!storageOK||busy)return;
+ let token;try{token=tokenNow();}catch(_){storageFailure();return;}
+ if(!token||token!==seen){refresh();return;}
+ const n=++seq,cid=select.value;
+ last=Date.now();setBusy(true);
+ try{await loadMachines(token,cid,n);}catch(_){if(n===seq){clearMachines();status('Lettura non riuscita. Riprova con Verifica accesso.','bad');}}
+ finally{if(n===seq)setBusy(false);}
+}
+function watch(){
+ if(!storageOK)return;
+ try{const t=tokenNow();if(t!==seen||t&&!busy&&Date.now()-last>=30000)refresh();}catch(_){storageFailure();}
+}
+$('check').onclick=refresh;
+select.addEventListener('change',changeClient);
+initWidget();
+try{testStorage();storageOK=true;refresh();window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)watch();});setInterval(watch,1000);}catch(_){storageFailure();}
+})();
+</script></body></html>
