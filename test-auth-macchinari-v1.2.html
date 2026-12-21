@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ORVED — Macchinari protetti TEST V1.2</title><script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:10px;font:14px/1.45 Arial,sans-serif;color:#202b35;background:transparent;overflow-wrap:anywhere}
+main{border:1px solid #d5dce1;border-radius:10px;padding:14px;background:#fff}
+h2{font-size:17px;margin:0 0 12px;color:#a52329}
+label{display:block;font-weight:600;margin:8px 0 4px}
+input,button{font:inherit;min-height:44px;border-radius:6px;max-width:100%}
+input{width:100%;border:1px solid #919aa4;padding:9px;font-size:16px;background:white;color:#202b35}
+button{border:1px solid #a52329;background:#a52329;color:white;font-weight:600;padding:9px 14px;cursor:pointer}
+button.secondary{color:#283b4b;background:white;border-color:#a6b0ba}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
+.row{display:flex;align-items:end;gap:8px;margin-top:8px;flex-wrap:wrap}
+.row>div{flex:1;min-width:170px}.row button{flex:0 0 auto}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.actions>button{flex:1}
+.notice{padding:9px 10px;background:#f0f4f7;border-radius:6px;margin:10px 0 0;color:#42505e}
+.notice.ok{background:#e8f3eb;color:#245b37}.notice.bad{background:#fff0ef;color:#902026}
+small{display:block;color:#54606b;margin-top:6px}
+p{margin:6px 0}strong{font-weight:700}
+.result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
+[hidden]{display:none!important}
+@media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}.form-grid .wide{grid-column:1/-1}.form-grid label{margin:0 0 4px}#newPanel{border-top:1px solid #d5dce1;margin-top:12px;padding-top:12px}#results{max-height:300px;overflow:auto}.compact{margin-top:8px}.email-line{font-size:12px;color:#42505e}textarea{width:100%;min-height:60px;border:1px solid #919aa4;border-radius:6px;padding:8px;resize:vertical;font:inherit}@media(max-width:420px){.form-grid{grid-template-columns:1fr}}
+.required{color:#a52329}.field-error{border-color:#a52329!important;box-shadow:0 0 0 1px #a52329}#newPanel input{min-width:0}#newPanel textarea{min-height:56px;font-size:16px}#new{width:100%}#newPanel h3{margin:0 0 10px;font-size:15px}.form-grid label{font-size:13px}</style><style>select{font:inherit;font-size:16px;min-height:44px;width:100%;border:1px solid #919aa4;border-radius:6px;padding:8px;color:#202b35;background:white}.row>div{min-width:0;flex:1 1 220px}select:focus-visible{outline:2px solid #356c9d;outline-offset:2px}</style></head><body>
+<main>
+<h2>MACCHINARI — CONSULTAZIONE E REGISTRAZIONE PROTETTA TEST V1.2</h2>
+<div id="selectedClient" class="result" hidden><strong>Cliente selezionato</strong><p id="clientLabel"></p></div>
+<p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione.</p>
+<div id="results" aria-live="polite"></div>
+<button id="check" type="button" class="secondary compact" hidden>Riprova</button>
+<p id="versionHint" class="notice" hidden>Per abilitare la registrazione, aggiorna il ponte API a V1.7 e configura Google Sheets API.</p>
+<button id="new" type="button" class="secondary compact" hidden>+ Registra nuovo macchinario fittizio</button>
+<div id="newPanel" hidden>
+<h3>Nuovo macchinario</h3>
+<div class="form-grid">
+<div><label for="brand">Marca <span class="required">*</span></label><input id="brand" maxlength="80" autocomplete="off" placeholder="Es. ORVED" required></div>
+<div><label for="type">Descrizione / tipologia <span class="required">*</span></label><input id="type" maxlength="160" autocomplete="off" placeholder="Es. Confezionatrice" required></div>
+<div><label for="model">Modello <span class="required">*</span></label><input id="model" maxlength="120" autocomplete="off" placeholder="Es. VM TEST" required></div>
+<div><label for="serial">Matricola <span class="required">*</span></label><input id="serial" maxlength="100" autocomplete="off" autocapitalize="characters" placeholder="TEST-ORV-004" required></div>
+<div class="wide"><label for="notes">Note (facoltative)</label><textarea id="notes" maxlength="250" placeholder="Note di collaudo"></textarea></div>
+</div>
+<small>Solo dati fittizi. La matricola deve iniziare con TEST-. Il macchinario sarà associato al cliente indicato sopra.</small>
+<div class="actions"><button id="save" type="button">Registra macchinario</button><button id="cancel" class="secondary" type="button">Annulla</button></div>
+</div>
+<p id="saveStatus" class="notice" role="status" aria-live="polite" hidden></p>
+</main><script>
+(function(){
+"use strict";
+
+const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
+const KEY='ORVED_AUTH_BRIDGE_TEST_V1';
+const $=id=>document.getElementById(id);
+let ready=false;
+function resize(){if(ready&&window.JFCustomWidget&&typeof JFCustomWidget.requestFrameResize==='function'){JFCustomWidget.requestFrameResize({height:Math.ceil(document.body.getBoundingClientRect().height)+8});}}
+function status(message,kind=''){const el=$('status');el.textContent=message;el.className='notice'+(kind?' '+kind:'');resize();}
+function testStorage(){const key=KEY+':probe';sessionStorage.setItem(key,'1');sessionStorage.removeItem(key);}
+function readSession(){
+  const raw=sessionStorage.getItem(KEY);
+  if(!raw)return null;
+  let s;try{s=JSON.parse(raw);}catch(_){sessionStorage.removeItem(KEY);return null;}
+  if(!s||typeof s.token!=='string'||!(/^[a-f0-9]{64}\.[a-f0-9]{64}$/).test(s.token)||!Number.isFinite(s.until)||s.until<=Date.now()){
+    sessionStorage.removeItem(KEY);return null;
+  }
+  return s;
+}
+function clearIfCurrent(token){const s=readSession();if(s&&s.token===token)sessionStorage.removeItem(KEY);}
+async function call(action,params={}){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),30000);
+  try{
+    const response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',body:new URLSearchParams({action,...params}),signal:controller.signal});
+    if(!response.ok)throw Error('HTTP');
+    const data=await response.json();
+    if(!data||typeof data.ok!=='boolean')throw Error('Risposta non valida');
+    return data;
+  }finally{clearTimeout(timer);}
+}
+function initWidget(){
+  if(window.JFCustomWidget){
+    JFCustomWidget.subscribe('ready',()=>{ready=true;resize();});
+    // Nessun codice, token, nome o dato del cliente viene scritto nella risposta Jotform.
+    JFCustomWidget.subscribe('submit',()=>JFCustomWidget.sendSubmit({valid:true,value:''}));
+  }
+  if(window.ResizeObserver)new ResizeObserver(resize).observe(document.body);
+}
+// Il ponte contiene solo ID, etichetta e impronta della sessione: mai il token.
+const SELECTION='ORVED_CLIENT_SELECTION_TEST_V1';
+let hashToken='',hashPromise=null;
+async function sessionScope(token){
+  if(!token)throw Error('Sessione assente');
+  if(token!==hashToken){
+    hashToken=token;
+    hashPromise=window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)).then(bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join(''));
+  }
+  return hashPromise;
+}
+function activeToken(){const s=readSession();return s?s.token:'';}
+function selectionRaw(){return sessionStorage.getItem(SELECTION)||'';}
+function parseChoice(raw,scope){
+  if(!raw)return null;
+  let r;try{r=JSON.parse(raw);}catch(_){return null;}
+  if(!r||r.scope!==scope||typeof r.id!=='string'||!/^[1-9]\d{0,8}$/.test(r.id)||typeof r.label!=='string'||!r.label.trim()||r.label.length>500)return null;
+  return r;
+}
+function removeChoiceIf(raw){if(selectionRaw()===raw)sessionStorage.removeItem(SELECTION);}
+function denied(response){return response.ok===false&&typeof response.errore==='string'&&response.errore.includes('Accesso negato');}
+
+
+let storageOK=false,seen='',seenRaw='',last=0,seq=0,busy=false,canCreate=false,confirmed=null,saving=false;
+const inputs={Marca:'brand',Descrizione:'type',Modello:'model',Matricola:'serial',Note:'notes'};
+function clearMachines(){$('results').replaceChildren();resize();}
+function clearClient(){$('selectedClient').hidden=true;$('clientLabel').textContent='';clearMachines();}
+function saveStatus(msg,kind=''){const el=$('saveStatus');el.textContent=msg;el.className='notice'+(kind?' '+kind:'');el.hidden=!msg;resize();}
+function clearDraft(){for(const id of Object.values(inputs)){$(id).value='';$(id).classList.remove('field-error');$(id).removeAttribute('aria-invalid');}$('newPanel').hidden=true;saveStatus('');}
+function permission(yes,{keepDraft=false}={}){canCreate=!!yes;$('new').hidden=!canCreate||!$('newPanel').hidden;if(!canCreate&&!keepDraft)clearDraft();resize();}
+function syncButtons(){const blocked=busy||saving||!canCreate;$('new').disabled=blocked;$('save').disabled=blocked;$('cancel').disabled=busy||saving;for(const id of Object.values(inputs))$(id).disabled=blocked;$('check').disabled=busy||saving;$('new').hidden=!canCreate||!$('newPanel').hidden;resize();}
+function setBusy(next){busy=next;$('check').hidden=true;syncButtons();}
+function problem(msg){status(msg,'bad');$('check').hidden=false;syncButtons();}
+function storageFailure(){storageOK=false;seq++;seen='';seenRaw='';confirmed=null;saving=false;clearClient();permission(false);$('versionHint').hidden=true;setBusy(false);status('Memoria della scheda non disponibile. Nessun dato visualizzato.','bad');}
+function expire(token){if(token)clearIfCurrent(token);seen='';seenRaw='';seq++;confirmed=null;saving=false;sessionStorage.removeItem(SELECTION);clearClient();permission(false);$('versionHint').hidden=true;setBusy(false);status('Accesso negato dal server. Effettua nuovamente il login.','bad');}
+function sameRequest(number,token,raw){return number===seq&&activeToken()===token&&selectionRaw()===raw;}
+function showMachines(rows){
+ clearMachines();
+ for(const m of rows){
+   const el=document.createElement('div');el.className='result';
+   const head=document.createElement('strong');head.textContent=[m.Marca,m.Descrizione].filter(Boolean).join(' — ');
+   const model=document.createElement('p');model.textContent=String(m.Modello||'');
+   const serial=document.createElement('small');serial.textContent='Matricola: '+String(m.Matricola||'Non disponibile');el.append(head,model,serial);$('results').append(el);
+ }
+ resize();
+}
+async function refresh(){
+ if(!storageOK)return;
+ let token,raw;try{token=activeToken();raw=selectionRaw();}catch(_){storageFailure();return;}
+ if((busy||saving)&&token===seen&&raw===seenRaw)return;
+ const changed=token!==seen||raw!==seenRaw;
+ const interrupted=saving&&changed&&token&&token===seen;
+ if(changed){saving=false;clearDraft();clearClient();permission(false);$('versionHint').hidden=true;if(interrupted)saveStatus('Una registrazione per il cliente precedente era già stata avviata. Verifica il relativo elenco.','bad');}
+ confirmed=null;seen=token;seenRaw=raw;last=Date.now();const n=++seq;setBusy(false);
+ if(!token){try{if(raw)removeChoiceIf(raw);}catch(_){storageFailure();return;}clearClient();permission(false);status('In attesa di autenticazione. Dati non disponibili.');return;}
+ if(!raw){clearClient();permission(false);status('Seleziona un cliente nel widget Clienti.');return;}
+ setBusy(true);if(changed||!$('results').children.length)status('Caricamento macchinari…');
+ try{
+   const scope=await sessionScope(token);if(!sameRequest(n,token,raw))return;
+   const choice=parseChoice(raw,scope);
+   if(!choice){removeChoiceIf(raw);clearClient();permission(false);status('Seleziona un cliente nel widget Clienti.');return;}
+   const r=await call('macchinari',{token,ID_Cliente:choice.id});
+   if(!sameRequest(n,token,raw))return;
+   if(denied(r)){expire(token);return;}
+   if(r.ok!==true||r.ambiente!=='TEST'||String(r.ID_Cliente)!==choice.id||!Array.isArray(r.results)){clearClient();permission(false);$('versionHint').hidden=true;problem('Lettura macchinari non confermata. Controlla la selezione del cliente e riprova.');return;}
+   confirmed={token,raw,id:choice.id};
+   $('clientLabel').textContent=choice.label;$('selectedClient').hidden=false;
+   showMachines(r.results);const count=r.results.length;
+   permission(r.capabilities?.aggiungimacchinario===true);$('versionHint').hidden=canCreate;
+   status(count===0?'Nessun macchinario attualmente associato.':count+(count===1?' macchinario associato.':' macchinari associati.'),'ok');
+ }catch(_){if(n===seq){clearClient();permission(false);$('versionHint').hidden=true;problem('Comunicazione con il servizio non riuscita. Nessun dato visualizzato.');}}
+ finally{if(n===seq){busy=false;syncButtons();}}
+}
+function watch(){
+ if(!storageOK)return;
+ try{const t=activeToken(),r=selectionRaw();if(t!==seen||r!==seenRaw||t&&r&&!busy&&!saving&&Date.now()-last>=30000)refresh();}catch(_){storageFailure();}
+}
+$('new').onclick=()=>{try{if(!canCreate||busy||saving||!confirmed||activeToken()!==confirmed.token||selectionRaw()!==confirmed.raw){watch();return;}saveStatus('');$('newPanel').hidden=false;syncButtons();}catch(_){storageFailure();}};
+$('cancel').onclick=()=>{if(!busy&&!saving){clearDraft();syncButtons();}};
+for(const id of Object.values(inputs))$(id).addEventListener('input',()=>{$(id).classList.remove('field-error');$(id).removeAttribute('aria-invalid');});
+$('save').onclick=async()=>{
+ if(!storageOK||busy||saving||!canCreate||!confirmed||$('newPanel').hidden)return;
+ let token,raw;try{token=activeToken();raw=selectionRaw();}catch(_){storageFailure();return;}
+ if(token!==confirmed.token||raw!==confirmed.raw){refresh();return;}
+ const cid=confirmed.id,payload={};let invalid=false;
+ for(const [key,id] of Object.entries(inputs)){
+  const el=$(id);payload[key]=el.value.trim();let bad=key!=='Note'&&!payload[key];
+  if(key==='Matricola'&&payload[key])bad=!/^TEST-[A-Z0-9][A-Z0-9._-]{0,94}$/.test(payload[key].toUpperCase());
+  if(bad){el.classList.add('field-error');el.setAttribute('aria-invalid','true');invalid=true;}else{el.classList.remove('field-error');el.removeAttribute('aria-invalid');}
+ }
+ if(invalid){saveStatus('Compila i campi obbligatori. Usa una matricola fittizia TEST- (es. TEST-ORV-004), senza spazi.','bad');return;}
+ payload.Matricola=payload.Matricola.toUpperCase();
+ const n=++seq;saving=true;syncButtons();saveStatus('Registrazione in corso per il cliente selezionato…');
+ try{
+  const r=await call('aggiungimacchinario',{...payload,token,ID_Cliente:cid});
+  if(!sameRequest(n,token,raw))return;
+  if(denied(r)){expire(token);return;}
+  if(r.ok===true&&r.ambiente==='TEST'&&String(r.ID_Cliente)===cid&&typeof r.ID_Macchinario==='string'&&/^[1-9]\d{0,8}$/.test(r.ID_Macchinario)){
+    clearDraft();saveStatus('Macchinario fittizio registrato e associato al cliente.','ok');saving=false;confirmed=null;await refresh();
+  }else{saveStatus(r.errore||'Registrazione non confermata. Controlla l’elenco prima di riprovare.','bad');}
+ }catch(_){if(n===seq)saveStatus('Registrazione non confermata. Controlla l’elenco prima di riprovare.','bad');}
+ finally{if(n===seq){saving=false;syncButtons();}}
+};
+$('check').onclick=refresh;
+initWidget();
+try{testStorage();if(!window.crypto?.subtle)throw Error('Crypto indisponibile');storageOK=true;refresh();window.addEventListener('storage',e=>{if(e.key===KEY||e.key===SELECTION||e.key===null)watch();});setInterval(watch,500);}catch(_){storageFailure();}
+})();
+</script></body></html>
+
