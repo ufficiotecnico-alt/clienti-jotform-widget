@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ricevente rapportino protetto TEST V1</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:4px;padding:4px;font:13px/1.45 Arial,sans-serif;color:#26313b;overflow-wrap:anywhere}
+label{display:block;font-weight:600}select{font:16px Arial;max-width:100%;margin:4px 0;min-height:44px}
+#status{margin-top:5px;font-size:12px;line-height:1.35}#status.error{color:#a61b1b}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<strong id="title">Ricevente rapportino protetto TEST V1</strong>
+<label id="roleLabel" hidden>Ruolo del ricevente
+<select id="role"><option value="">Seleziona ruolo</option><option value="riepilogo">Riepilogo cliente</option><option value="revisione">Ricambi da valutare</option><option value="json">Dati JSON</option></select>
+</label>
+<div id="status" role="status" aria-live="polite">Attesa Jotform…</div>
+<script>
+(function(){
+"use strict";
+const REPORT='orved_rapportino_protetto_test_v1',SYNC=REPORT+':sync';
+const AUTH='ORVED_AUTH_BRIDGE_TEST_V1',CHOICE='ORVED_CLIENT_SELECTION_TEST_V1';
+const labels={riepilogo:'Riepilogo macchinari e ricambi',revisione:'Ricambi da valutare',json:'Dati macchinari e ricambi JSON'};
+const $=id=>document.getElementById(id);
+const fixedRole=new URLSearchParams(location.search).get('ruolo');
+const validRole=r=>Object.prototype.hasOwnProperty.call(labels,r);
+let role=validRole(fixedRole)?fixedRole:'',ready=false,value='',sent=null,context=null,baseline=null,acceptedRaw=null,gotFresh=false,tries=0,lastSync=0,sequence=0;
+function resize(){if(ready&&typeof JFCustomWidget.requestFrameResize==='function')JFCustomWidget.requestFrameResize({height:Math.ceil(document.body.getBoundingClientRect().height)+12});}
+function show(message,error=false){$('status').textContent=message;$('status').className=error?'error':'';resize();}
+function send(next,force=false){value=next;if(ready&&(force||sent!==next)){JFCustomWidget.sendData({value:next});sent=next;}}
+function readContext(){
+ const ar=sessionStorage.getItem(AUTH),cr=sessionStorage.getItem(CHOICE);
+ if(!ar||!cr)return null;
+ let a,c;try{a=JSON.parse(ar);c=JSON.parse(cr);}catch(_){return null;}
+ if(!a||typeof a.token!=='string'||!(/^[a-f0-9]{64}\.[a-f0-9]{64}$/).test(a.token)||!Number.isFinite(a.until)||a.until<=Date.now())return null;
+ if(!c||typeof c.id!=='string'||!/^[1-9]\d{0,8}$/.test(c.id)||typeof c.scope!=='string'||!/^[a-f0-9]{64}$/.test(c.scope))return null;
+ // Confronto in memoria soltanto: la credenziale non viene trasmessa né registrata.
+ return {token:a.token,raw:cr,id:c.id};
+}
+function same(a,b){return a===null&&b===null||!!a&&!!b&&a.token===b.token&&a.raw===b.raw;}
+function reset(next){context=next;baseline=null;acceptedRaw=null;gotFresh=false;tries=0;lastSync=0;send('',true);}
+function requestSync(){
+ if(!ready||!role||!context)return;
+ // Non recuperare mai una bozza precedente direttamente dalla memoria della scheda.
+ // Attendi una pubblicazione nuova del mittente, anche quando il ricevente si apre per ultimo.
+ baseline=sessionStorage.getItem(REPORT);lastSync=Date.now();tries++;
+ sessionStorage.setItem(SYNC,JSON.stringify({role,nonce:Date.now()+':'+Math.random()+':'+(++sequence)}));
+ show('In attesa di sincronizzazione…');
+}
+function updateContext(force=false){
+ const next=readContext();
+ if(!force&&same(next,context))return false;
+ reset(next);
+ if(!role)show('Seleziona il ruolo del ricevente.',true);
+ else if(!context)show('In attesa di accesso e selezione cliente.');
+ else requestSync();
+ return true;
+}
+function validate(raw){
+ const data=JSON.parse(raw);
+ if(!data||data.version!==1||typeof data.nonce!=='string'||!data.nonce||['riepilogo','revisione','json'].some(k=>typeof data[k]!=='string'))throw Error('Formato ponte non valido');
+ if(data.json===''){
+   if(data.riepilogo||data.revisione)throw Error('Canali incoerenti');
+ }else{
+   const report=JSON.parse(data.json);
+   if(!report||report.ID_Cliente!==context.id||!Array.isArray(report.Macchinari)||!report.Macchinari.length||!data.riepilogo)throw Error('Contesto non valido');
+ }
+ return data;
+}
+function receive(raw){
+ if(!ready||!role||!context||!raw||raw!==sessionStorage.getItem(REPORT))return;
+ // La pubblicazione che esisteva prima della richiesta di sincronizzazione non è fresca.
+ if(!gotFresh&&raw===baseline)return;
+ if(gotFresh&&raw===acceptedRaw)return;
+ try{
+   const data=validate(raw);
+   gotFresh=true;acceptedRaw=raw;send(data[role]);
+   show(value?'Dati ricevuti ('+value.length+' caratteri).':'Valore vuoto ricevuto.');
+ }catch(_){
+   gotFresh=false;acceptedRaw=null;baseline=raw;send('',true);
+   show('Dati non confermati. Attendo un aggiornamento dal mittente.',true);
+ }
+}
+function storageFailure(){context=null;gotFresh=false;acceptedRaw=null;try{send('',true);}catch(_){}show('Comunicazione locale non disponibile.',true);}
+function onStorage(event){
+ if(!ready||!(event.key===AUTH||event.key===CHOICE||event.key===REPORT||event.key===null))return;
+ try{
+   if(updateContext())return;
+   if(event.key===REPORT){
+     if(event.newValue===null){reset(context);requestSync();return;}
+     receive(event.newValue);
+   }
+ }catch(_){storageFailure();}
+}
+function poll(){
+ try{
+   if(updateContext())return;
+   if(!context||!role)return;
+   if(!gotFresh){
+     receive(sessionStorage.getItem(REPORT));if(gotFresh)return;
+     // Ripeti la richiesta se i widget si caricano in ordine diverso.
+     if(tries<4&&Date.now()-lastSync>=1500)requestSync();
+     else if(tries>=4&&Date.now()-lastSync>=1500)show('Sincronizzazione in attesa. Verifica che il mittente V1.6 sia presente.',true);
+   }else{
+     const raw=sessionStorage.getItem(REPORT);
+     if(raw===null){reset(context);requestSync();}else receive(raw);
+   }
+ }catch(_){storageFailure();}
+}
+function assign(next){
+ role=validRole(next)?next:'';
+ $('role').value=role;$('title').textContent=role?'Ricevente — '+labels[role]:'Ricevente rapportino protetto TEST V1';
+ if(ready){try{updateContext(true);}catch(_){storageFailure();}}
+}
+$('roleLabel').hidden=!!role;
+$('role').addEventListener('change',()=>assign($('role').value));
+assign(role);
+if(!window.JFCustomWidget){show('Aprire all’interno di JotForm.');return;}
+JFCustomWidget.subscribe('ready',()=>{
+ ready=true;
+ window.addEventListener('storage',onStorage);
+ try{updateContext(true);}catch(_){storageFailure();}
+ setInterval(poll,500);
+});
+JFCustomWidget.subscribe('submit',()=>{
+ try{
+   updateContext();
+   if(gotFresh&&context)receive(sessionStorage.getItem(REPORT));
+   const valid=!!role&&(!context||gotFresh);
+   JFCustomWidget.sendSubmit({valid,value:valid?value:''});
+ }catch(_){storageFailure();JFCustomWidget.sendSubmit({valid:false,value:''});}
+});
+})();
+</script>
+</body></html>
