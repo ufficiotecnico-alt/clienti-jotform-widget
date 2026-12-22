@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORVED – Clienti protetti TEST V1.4</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:10px;font:14px/1.45 Arial,sans-serif;color:#202b35;background:transparent;overflow-wrap:anywhere}
+main{border:1px solid #d5dce1;border-radius:10px;padding:14px;background:#fff}
+h2{font-size:17px;margin:0 0 12px;color:#a52329}
+label{display:block;font-weight:600;margin:8px 0 4px}
+input,button{font:inherit;min-height:44px;border-radius:6px;max-width:100%}
+input{width:100%;border:1px solid #919aa4;padding:9px;font-size:16px;background:white;color:#202b35}
+button{border:1px solid #a52329;background:#a52329;color:white;font-weight:600;padding:9px 14px;cursor:pointer}
+button.secondary{color:#283b4b;background:white;border-color:#a6b0ba}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
+.row{display:flex;align-items:end;gap:8px;margin-top:8px;flex-wrap:wrap}
+.row>div{flex:1;min-width:170px}.row button{flex:0 0 auto}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.actions>button{flex:1}
+.notice{padding:9px 10px;background:#f0f4f7;border-radius:6px;margin:10px 0 0;color:#42505e}
+.notice.ok{background:#e8f3eb;color:#245b37}.notice.bad{background:#fff0ef;color:#902026}
+small{display:block;color:#54606b;margin-top:6px}
+p{margin:6px 0}strong{font-weight:700}
+.result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
+[hidden]{display:none!important}
+@media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}.form-grid .wide{grid-column:1/-1}.form-grid label{margin:0 0 4px}#newPanel{border-top:1px solid #d5dce1;margin-top:12px;padding-top:12px}#results{max-height:300px;overflow:auto}.compact{margin-top:8px}.email-line{font-size:12px;color:#42505e}textarea{width:100%;min-height:60px;border:1px solid #919aa4;border-radius:6px;padding:8px;resize:vertical;font:inherit}@media(max-width:420px){.form-grid{grid-template-columns:1fr}}
+.selected{background:#e8f3eb;border-color:#94baa0}.selected p{font-weight:600}.result button{margin-top:8px}.result button.chosen{color:#245b37;background:#e8f3eb;border-color:#94baa0}.result button:disabled{opacity:1}.result button.chosen:disabled{opacity:.9}.row>div{min-width:0;flex:1 1 200px}#query:disabled{background:#f4f6f8}
+#changePanel{margin-top:10px;padding:10px;background:#fff2ef;border:1px solid #d6a5a0;border-radius:6px;color:#782126}
+#changePanel p{margin:0;font-weight:400}
+#changePanel .actions{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px}
+#changePanel .actions button{flex:1 1 152px;white-space:normal;margin:0}
+#keepChoice{color:#245b37;border-color:#94baa0}
+</style><style>
+body{padding:8px}main{border-color:#a9c5b5;background:#f0f7f2;padding:10px}
+.client-heading{background:#286047;color:white;padding:11px 12px;border-radius:7px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.client-heading h2{color:white;margin:0;font-size:17px}.client-heading small{color:white;margin:0;font-size:12px}
+#selection{background:white;border-left:4px solid #286047}
+#chosenLabel{margin:4px 0 8px;color:#245b37}
+#results .result{background:white}
+#check{background:#286047;border-color:#286047}
+@media(max-width:420px){body{padding:4px}}
+</style></head><body><main><header class="client-heading"><h2>Cliente e sede dell’intervento</h2><small>TEST V1.4</small></header>
+<div id="searchBox" class="row"><div><label for="query">Cerca e seleziona cliente</label><input id="query" type="search" autocomplete="off" maxlength="120" placeholder="Cliente, ragione sociale…"></div><button id="check" type="button">Cerca</button></div>
+<p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione.</p>
+<div id="selection" class="result selected" hidden><strong>Cliente selezionato</strong><p id="chosenLabel"></p><button id="resetChoice" type="button" class="secondary" aria-expanded="false" aria-controls="changePanel">Cambia cliente</button>
+<div id="changePanel" class="change-panel" hidden>
+<p id="changeWarning" role="alert"><strong>Attenzione:</strong> cambiando cliente perderai tutti i dati già inseriti nella sezione macchinari e ricambi del rapportino, comprese attività e note. Le registrazioni già salvate nel database non verranno annullate.</p>
+<div class="actions"><button id="keepChoice" type="button" class="secondary">Mantieni cliente</button><button id="confirmChange" type="button">Cambia cliente e azzera</button></div>
+</div></div>
+<div id="results" aria-live="polite"></div>
+<button id="new" type="button" class="secondary compact" hidden>+ Aggiungi cliente fittizio</button>
+<p id="saveStatus" class="notice" role="status" hidden></p>
+<div id="newPanel" hidden>
+<div class="form-grid">
+<div><label for="name">Nome / Insegna *</label><input id="name" maxlength="160" autocomplete="off"></div>
+<div><label for="company">Ragione sociale *</label><input id="company" maxlength="180" autocomplete="off"></div>
+<div class="wide"><label for="address">Indirizzo *</label><input id="address" maxlength="200" autocomplete="off"></div>
+<div><label for="cap">CAP</label><input id="cap" maxlength="12" inputmode="numeric" autocomplete="off"></div>
+<div><label for="city">Comune / Città</label><input id="city" maxlength="100" autocomplete="off"></div>
+<div><label for="province">Provincia</label><input id="province" maxlength="50" autocomplete="off"></div>
+<div class="wide"><label for="email">Email punto vendita</label><input id="email" type="email" maxlength="254" autocomplete="off" placeholder="negozio@example.invalid"></div>
+<div class="wide"><label for="adminEmail">Email amministrazione</label><input id="adminEmail" type="email" maxlength="254" autocomplete="off" placeholder="amministrazione@example.invalid"></div>
+<div class="wide"><label for="notes">Note</label><textarea id="notes" maxlength="500"></textarea></div>
+</div>
+<small>Solo dati fittizi. Usa esclusivamente email @example.invalid. Nessuna email sarà inviata.</small>
+<div class="actions"><button id="save" type="button">Registra cliente</button><button id="cancel" class="secondary" type="button">Annulla</button></div>
+</div></main><script>
+(function(){
+"use strict";
+
+const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
+const KEY='ORVED_AUTH_BRIDGE_TEST_V1';
+const $=id=>document.getElementById(id);
+let ready=false,resizeQueued=false,lastHeight=null;
+function resize(){
+ if(!ready||resizeQueued||!window.JFCustomWidget||typeof JFCustomWidget.requestFrameResize!=='function')return;
+ resizeQueued=true;
+ const measure=()=>{resizeQueued=false;const height=Math.ceil(document.body.getBoundingClientRect().height)+8;if(height!==lastHeight){lastHeight=height;JFCustomWidget.requestFrameResize({height});}};
+ if(typeof window.requestAnimationFrame==='function')window.requestAnimationFrame(measure);else setTimeout(measure,16);
+}
+function status(message,kind=''){const el=$('status');el.textContent=message;el.className='notice'+(kind?' '+kind:'');el.hidden=!!selected&&kind==='ok';resize();}
+function testStorage(){const key=KEY+':probe';sessionStorage.setItem(key,'1');sessionStorage.removeItem(key);}
+function readSession(){
+  const raw=sessionStorage.getItem(KEY);
+  if(!raw)return null;
+  let s;try{s=JSON.parse(raw);}catch(_){sessionStorage.removeItem(KEY);return null;}
+  if(!s||typeof s.token!=='string'||!(/^[a-f0-9]{64}\.[a-f0-9]{64}$/).test(s.token)||!Number.isFinite(s.until)||s.until<=Date.now()){
+    sessionStorage.removeItem(KEY);return null;
+  }
+  return s;
+}
+function clearIfCurrent(token){const s=readSession();if(s&&s.token===token)sessionStorage.removeItem(KEY);}
+async function call(action,params={}){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),30000);
+  try{
+    const response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',body:new URLSearchParams({action,...params}),signal:controller.signal});
+    if(!response.ok)throw Error('HTTP');
+    const data=await response.json();
+    if(!data||typeof data.ok!=='boolean')throw Error('Risposta non valida');
+    return data;
+  }finally{clearTimeout(timer);}
+}
+function initWidget(){
+  if(window.JFCustomWidget){
+    JFCustomWidget.subscribe('ready',()=>{ready=true;resize();});
+    // Nessun codice, token, nome o dato del cliente viene scritto nella risposta Jotform.
+    JFCustomWidget.subscribe('submit',()=>JFCustomWidget.sendSubmit({valid:true,value:''}));
+  }
+  if(window.ResizeObserver)new ResizeObserver(resize).observe(document.body);
+  window.addEventListener('resize',resize);
+}
+// Il ponte contiene solo ID, etichetta e impronta della sessione: mai il token.
+const SELECTION='ORVED_CLIENT_SELECTION_TEST_V1';
+let hashToken='',hashPromise=null;
+async function sessionScope(token){
+  if(!token)throw Error('Sessione assente');
+  if(token!==hashToken){
+    hashToken=token;
+    hashPromise=window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)).then(bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join(''));
+  }
+  return hashPromise;
+}
+function activeToken(){const s=readSession();return s?s.token:'';}
+function selectionRaw(){return sessionStorage.getItem(SELECTION)||'';}
+function parseChoice(raw,scope){
+  if(!raw)return null;
+  let r;try{r=JSON.parse(raw);}catch(_){return null;}
+  if(!r||r.scope!==scope||typeof r.id!=='string'||!/^[1-9]\d{0,8}$/.test(r.id)||typeof r.label!=='string'||!r.label.trim()||r.label.length>500)return null;
+  return r;
+}
+function removeChoiceIf(raw){if(selectionRaw()===raw)sessionStorage.removeItem(SELECTION);}
+function denied(response){return response.ok===false&&typeof response.errore==='string'&&response.errore.includes('Accesso negato');}
+
+
+let storageOK=false,seen='',scope='',last=0,seq=0,busy=false,canCreate=false,selected=null,rows=[],pendingSelect='',changeIntent='';
+let backgroundCheck=false;
+const inputs={Nome_Insegna:'name',Ragione_Sociale:'company',Indirizzo:'address',CAP:'cap',Citta:'city',Provincia:'province',Note:'notes',Email:'email',Email_Amministrazione:'adminEmail'};
+function clearResults(){$('results').replaceChildren();resize();}
+function saveStatus(msg,kind=''){const el=$('saveStatus');el.textContent=msg;el.className='notice'+(kind?' '+kind:'');el.hidden=!msg;resize();}
+function clearDraft(){for(const id of Object.values(inputs))$(id).value='';$('newPanel').hidden=true;saveStatus('');}
+function createPermission(yes){canCreate=!!yes;$('new').hidden=!canCreate||!!selected;if(!canCreate)clearDraft();resize();}
+function setBusy(next){busy=next;$('check').disabled=next||!storageOK||!seen||!!selected;$('query').disabled=next||!storageOK||!seen||!!selected;$('save').disabled=next||!!selected;$('cancel').disabled=next;$('new').disabled=next||!!selected;$('resetChoice').disabled=next||!selected||!!changeIntent;$('confirmChange').disabled=next||!selected||!changeIntent;for(const id of Object.values(inputs))$(id).disabled=next;}
+function label(row){return [row.Nome_Insegna,row.Indirizzo,row.Citta].filter(Boolean).join(' — ').slice(0,500);}
+function closeChange(){
+ changeIntent='';$('changePanel').hidden=true;$('resetChoice').setAttribute('aria-expanded','false');
+ setBusy(busy);resize();
+}
+function showSelection(){
+ $('selection').hidden=!selected;$('chosenLabel').textContent=selected?selected.label:'';
+ $('searchBox').hidden=!!selected;$('results').hidden=!!selected;$('new').hidden=!canCreate||!!selected;
+ if(selected){
+   clearResults();
+   // Non mostrare un elenco o un modulo di registrazione dopo aver fissato il cliente.
+   if(!$('newPanel').hidden)clearDraft();
+ }else closeChange();
+ if(changeIntent&&changeIntent!==selectionRaw())closeChange();
+ setBusy(busy);resize();
+}
+function clearChoice(remove=true){if(remove)sessionStorage.removeItem(SELECTION);selected=null;closeChange();showSelection();}
+function storageFailure(){storageOK=false;seq++;seen='';scope='';pendingSelect='';rows=[];selected=null;closeChange();showSelection();setBusy(false);clearResults();createPermission(false);status('Memoria della scheda non disponibile. Nessun dato visualizzato.','bad');}
+function expire(token){if(token)clearIfCurrent(token);seen='';scope='';pendingSelect='';rows=[];clearChoice();clearResults();createPermission(false);setBusy(false);status('Accesso negato dal server. Nessun dato visualizzato.','bad');}
+function renderResults(){
+ clearResults();
+ if(selected)return;
+ for(const row of rows){
+   const el=document.createElement('div');el.className='result';
+   const head=document.createElement('strong');head.textContent=String(row.Nome_Insegna||'Cliente');
+   const company=document.createElement('p');company.textContent=String(row.Ragione_Sociale||'');
+   const address=document.createElement('small');address.textContent=[row.Indirizzo,row.CAP,row.Citta,row.Provincia].filter(Boolean).join(' — ');
+   el.append(head,company,address);
+   for(const [key,name] of [['Email','Punto vendita'],['Email_Amministrazione','Amministrazione']]){
+     if(row[key]){const e=document.createElement('p');e.className='email-line';e.textContent=name+': '+String(row[key]);el.append(e);}
+   }
+   const b=document.createElement('button');b.type='button';const chosen=selected&&selected.id===row.ID_Cliente;
+   b.className=chosen?'chosen':'secondary';b.textContent=chosen?'Selezionato':'Seleziona cliente';b.disabled=!!chosen;
+   b.addEventListener('click',()=>choose(row));el.append(b);$('results').append(el);
+ }
+ resize();
+}
+function choose(row){
+ if(!storageOK||busy||selected||!scope||!rows.includes(row)||row.Attivo!=='SI')return;
+ try{
+  if(!seen||activeToken()!==seen){check();return;}
+  const choice={scope,id:row.ID_Cliente,label:label(row),nonce:Array.from(window.crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('')};
+  if(!parseChoice(JSON.stringify(choice),scope))return;
+  sessionStorage.setItem(SELECTION,JSON.stringify(choice));selected=choice;$('query').value='';showSelection();renderResults();status('Cliente selezionato.','ok');
+ }catch(_){storageFailure();}
+}
+async function check(){
+ if(!storageOK)return;
+ let token;try{token=activeToken();}catch(_){storageFailure();return;}
+ if(busy&&token===seen)return;
+ if(token!==seen){selected=null;showSelection();scope='';pendingSelect='';clearDraft();createPermission(false);$('query').value='';}
+ seen=token;last=Date.now();const currentSeq=++seq;rows=[];clearResults();
+ if(!token){try{clearChoice();}catch(_){storageFailure();return;}setBusy(false);createPermission(false);status('In attesa di autenticazione. Dati non disponibili.');return;}
+ setBusy(true);if(!selected)status('Ricerca clienti in corso…');
+ try{
+  const resolvedScope=await sessionScope(token);
+  if(currentSeq!==seq||activeToken()!==token)return;
+  scope=resolvedScope;
+  const raw=selectionRaw();selected=parseChoice(raw,scope);if(!selected&&raw)removeChoiceIf(raw);showSelection();
+  const query=selected?'':$('query').value.trim();
+  const response=await call('clienti',{token,q:query});
+  if(currentSeq!==seq||activeToken()!==token)return;
+  if(response.ok===true&&response.ambiente==='TEST'&&Array.isArray(response.results)){
+    rows=response.results.filter(row=>row.Attivo==='SI'&&typeof row.ID_Cliente==='string'&&/^[1-9]\d{0,8}$/.test(row.ID_Cliente));
+    const current=selected&&rows.find(r=>r.ID_Cliente===selected.id);
+    const unavailable=!!(selected&&!query&&!current);
+    if(unavailable)clearChoice();
+    // Mantieni il ponte invariato durante la compilazione. Una variazione dell’etichetta non è un cambio cliente.
+    createPermission(response.capabilities?.aggiungicliente===true);
+    renderResults();if(unavailable)status('Il cliente selezionato non risulta più attivo. Selezione rimossa.','bad');else status(selected?'Cliente selezionato.':rows.length===0?'Nessun cliente corrispondente.':rows.length===1?'1 cliente trovato.':rows.length+' clienti trovati.','ok');
+    const next=pendingSelect&&rows.find(r=>r.ID_Cliente===pendingSelect);pendingSelect='';
+    setBusy(false);if(next)choose(next);
+  }else if(denied(response)){expire(token);}
+  else{clearResults();createPermission(false);status(selected?'Verifica cliente non riuscita. La selezione è mantenuta.':'Lettura non confermata. Nessun dato visualizzato.','bad');}
+ }catch(_){if(currentSeq===seq){clearResults();createPermission(false);status(selected?'Comunicazione non riuscita. La selezione è mantenuta; nuova verifica automatica.':'Comunicazione con il servizio non riuscita. Nessun dato visualizzato.','bad');}}
+ finally{if(currentSeq===seq)setBusy(false);}
+}
+$('check').onclick=()=>{if(!selected)return check();};
+$('query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(!selected)check();}});
+$('resetChoice').onclick=()=>{
+ if(busy||!storageOK||!selected||changeIntent)return;
+ try{
+   if(activeToken()!==seen){check();return;}
+   const raw=selectionRaw(),choice=parseChoice(raw,scope);
+   if(!choice||choice.id!==selected.id){watch();return;}
+   changeIntent=raw;$('changePanel').hidden=false;$('resetChoice').setAttribute('aria-expanded','true');
+   setBusy(busy);$('keepChoice').focus?.();resize();
+ }catch(_){storageFailure();}
+};
+$('keepChoice').onclick=()=>{closeChange();$('resetChoice').focus?.();};
+$('confirmChange').onclick=async()=>{
+ if(busy||!storageOK||!selected||!changeIntent)return;
+ try{
+   if(activeToken()!==seen||selectionRaw()!==changeIntent){closeChange();watch();return;}
+   clearChoice();pendingSelect='';$('query').value='';rows=[];clearResults();
+   status('Selezione azzerata. Scegli un altro cliente.');await check();
+ }catch(_){storageFailure();}
+};
+$('new').onclick=()=>{if(canCreate&&!busy&&!selected){saveStatus('');$('newPanel').hidden=false;resize();}};
+$('cancel').onclick=()=>{if(!busy)clearDraft();resize();};
+$('save').onclick=async()=>{
+ if(!storageOK||busy||!canCreate||selected||$('newPanel').hidden)return;
+ let token;try{token=activeToken();}catch(_){storageFailure();return;}
+ if(!token||token!==seen){check();return;}
+ const payload={};for(const [field,id] of Object.entries(inputs))payload[field]=$(id).value.trim();
+ if(!payload.Nome_Insegna||!payload.Ragione_Sociale||!payload.Indirizzo){saveStatus('Compila i tre campi obbligatori.','bad');return;}
+ for(const field of ['Email','Email_Amministrazione']){
+   if(payload[field]&&(!$(inputs[field]).checkValidity()||!payload[field].toLowerCase().endsWith('@example.invalid'))){saveStatus('Usa solo indirizzi email fittizi @example.invalid.','bad');return;}
+ }
+ const mySeq=++seq;
+ setBusy(true);saveStatus('Registrazione in corso…');
+ try{
+  const r=await call('aggiungicliente',{...payload,token});
+  if(mySeq!==seq||activeToken()!==token)return;
+  if(denied(r)){expire(token);return;}
+  if(r.ok===true&&r.ambiente==='TEST'&&typeof r.ID_Cliente==='string'&&/^[1-9]\d{0,8}$/.test(r.ID_Cliente)){
+    clearDraft();$('query').value=payload.Nome_Insegna;pendingSelect=r.ID_Cliente;
+    saveStatus('Cliente fittizio registrato.','ok');setBusy(false);await check();
+  }else{saveStatus(r.errore||'Registrazione non confermata. Controlla l’elenco prima di riprovare.','bad');}
+ }catch(_){if(mySeq===seq)saveStatus('Registrazione non confermata. Controlla l’elenco prima di riprovare.','bad');}
+ finally{if(mySeq===seq)setBusy(false);}
+};
+async function checkSelected(){
+ if(backgroundCheck||!selected||busy||!seen)return;
+ const token=seen,raw=selectionRaw(),n=seq;
+ backgroundCheck=true;last=Date.now();
+ const current=()=>n===seq&&activeToken()===token&&selectionRaw()===raw;
+ try{
+   const response=await call('clienti',{token,q:''});
+   if(!current())return;
+   if(denied(response)){expire(token);return;}
+   if(response.ok!==true||response.ambiente!=='TEST'||!Array.isArray(response.results)){
+     createPermission(false);status('Verifica cliente non riuscita. La selezione è mantenuta.','bad');return;
+   }
+   const nextRows=response.results.filter(row=>row.Attivo==='SI'&&typeof row.ID_Cliente==='string'&&/^[1-9]\d{0,8}$/.test(row.ID_Cliente));
+   if(!nextRows.some(r=>r.ID_Cliente===selected.id)){
+     rows=nextRows;clearChoice();createPermission(response.capabilities?.aggiungicliente===true);renderResults();status('Il cliente selezionato non risulta più attivo. Selezione rimossa.','bad');return;
+   }
+   rows=nextRows;
+   const permission=response.capabilities?.aggiungicliente===true;
+   if(canCreate!==permission)createPermission(permission);
+   if(!$('status').hidden)status('Cliente selezionato.','ok');
+ }catch(_){if(current()){createPermission(false);status('Comunicazione non riuscita. La selezione è mantenuta; nuova verifica automatica.','bad');}}
+ finally{backgroundCheck=false;}
+}
+function watch(){
+ if(!storageOK)return;
+ try{const token=activeToken();if(token!==seen){check();return;}if(!token)return;
+   if(scope&&!busy){const raw=selectionRaw(),choice=parseChoice(raw,scope);if((choice?.id||'')!==(selected?.id||'')||(choice?.label||'')!==(selected?.label||'')){selected=choice;showSelection();renderResults();}}
+   if(!busy&&Date.now()-last>=30000){if(selected)checkSelected();else check();}
+ }catch(_){storageFailure();}
+}
+initWidget();
+try{testStorage();if(!window.crypto?.subtle)throw Error('Crypto indisponibile');storageOK=true;check();window.addEventListener('storage',e=>{if(e.key===KEY||e.key===SELECTION||e.key===null)watch();});setInterval(watch,500);}catch(_){storageFailure();}
+})();
+
+</script></body></html>
