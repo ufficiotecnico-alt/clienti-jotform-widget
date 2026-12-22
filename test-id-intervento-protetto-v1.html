@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORVED — ID Intervento Protetto TEST V1</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:5px;font:15px/1.45 Arial,sans-serif;color:#26313b}
+section{padding:12px;border:1px solid #e0dfe1;border-left:4px solid #a52329;border-radius:10px}
+h2{font-size:17px;margin:0 0 8px;color:#a52329}
+button{display:block;width:100%;border:1px solid #a52329;border-radius:7px;min-height:44px;background:#a52329;color:white;font:600 15px Arial;padding:8px;cursor:pointer}
+button:disabled{background:#f2f2f4;color:#676b72;border-color:#d6d7da;cursor:default}
+button:focus-visible{outline:2px solid #26313b;outline-offset:3px}
+.notice{font-size:13px;margin:8px 0 0;color:#58606a}.notice.bad{color:#a52329}.notice.ok{color:#216041}
+#number{font-size:20px;letter-spacing:.3px;overflow-wrap:anywhere;display:block;color:#233649}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<section aria-label="Identificativo intervento">
+<h2>ID intervento</h2>
+<strong id="number" hidden></strong>
+<button id="reserve" type="button" disabled>Genera ID per nuovo intervento</button>
+<p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione e selezione cliente.</p>
+</section>
+<script>
+(function(){
+"use strict";
+const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
+const AUTH='ORVED_AUTH_BRIDGE_TEST_V1',CHOICE='ORVED_CLIENT_SELECTION_TEST_V1';
+const $=id=>document.getElementById(id);
+let ready=false,context=null,value='',sent=null,busy=false,epoch=0,lastHeight=-1;
+function resize(){
+ if(!ready||typeof JFCustomWidget.requestFrameResize!=='function')return;
+ const h=Math.ceil(document.body.getBoundingClientRect().height)+8;
+ if(h!==lastHeight){lastHeight=h;JFCustomWidget.requestFrameResize({height:h});}
+}
+function same(a,b){return a===null&&b===null||!!a&&!!b&&a.token===b.token&&a.raw===b.raw;}
+function readContext(){
+ const ar=sessionStorage.getItem(AUTH),raw=sessionStorage.getItem(CHOICE);
+ if(!ar||!raw)return null;
+ let a,c;try{a=JSON.parse(ar);c=JSON.parse(raw);}catch(_){return null;}
+ if(!a||typeof a.token!=='string'||!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(a.token)||!Number.isFinite(a.until)||a.until<=Date.now())return null;
+ if(!c||typeof c.id!=='string'||!/^[1-9]\d{0,8}$/.test(c.id)||typeof c.scope!=='string'||!/^[a-f0-9]{64}$/.test(c.scope)||typeof c.nonce!=='string'||!/^[a-f0-9]{24}$/.test(c.nonce))return null;
+ return {token:a.token,raw,id:c.id,scope:c.scope,nonce:c.nonce};
+}
+function send(v,force=false){value=v;if(ready&&(force||sent!==v)){JFCustomWidget.sendData({value:v});sent=v;}}
+function show(msg,kind=''){
+ $('status').textContent=msg;$('status').className='notice'+(kind?' '+kind:'');
+ $('reserve').hidden=!!value;
+ $('reserve').disabled=!ready||!context||busy;
+ $('number').hidden=!value;$('number').textContent=value;
+ resize();
+}
+function reset(next){epoch++;busy=false;context=next;send('',true);show(context?'Cliente selezionato. Genera il numero per il nuovo intervento.':'Accedi e seleziona un cliente.');}
+function update(force=false){
+ const next=readContext();
+ if(force||!same(next,context)){reset(next);return true;}
+ return false;
+}
+function storageFailure(){epoch++;busy=false;context=null;try{send('',true);}catch(_){}show('Memoria della scheda non disponibile.','bad');}
+async function request(){
+ if(!ready)return;
+ try{update();}catch(_){storageFailure();return;}
+ if(!context||busy||value)return;
+ const c=context,seq=++epoch;
+ busy=true;show('Generazione in corso…');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+ try{
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.token));
+  const scope=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  if(seq!==epoch||!same(c,readContext()))return;
+  if(scope!==c.scope)throw Error('Selezione non valida');
+  const response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',
+     body:new URLSearchParams({action:'prenotaintervento',token:c.token,ID_Cliente:c.id,ID_Richiesta:c.nonce}),signal:controller.signal});
+  if(!response.ok)throw Error('HTTP');
+  const data=await response.json();
+  if(seq!==epoch||!same(c,readContext()))return;
+  if(!data||data.ok!==true){
+    show(String(data?.errore||data?.messaggio||'Prenotazione non riuscita. Riprova.'),'bad');
+    return;
+  }
+  if(data.ambiente!=='TEST'||data.ID_Cliente!==c.id||data.Stato!=='RISERVATO'||typeof data.ID_Intervento!=='string'||!/^ORV-TEST-\d{4}-\d{4,9}$/.test(data.ID_Intervento))throw Error('Risposta non valida');
+  send(data.ID_Intervento);show('Numero riservato. Il rapportino non è ancora stato inviato.','ok');
+ }catch(_){
+  if(seq===epoch&&same(c,context))show('Generazione non confermata. Riprova: la richiesta non duplicherà il numero già assegnato.','bad');
+ }finally{
+  clearTimeout(timer);
+  if(seq===epoch){busy=false;try{if(!update()){$('reserve').disabled=!context;resize();}}catch(_){storageFailure();}}
+ }
+}
+$('reserve').addEventListener('click',request);
+if(!window.JFCustomWidget){show('Aprire all’interno del modulo Jotform.');return;}
+JFCustomWidget.subscribe('ready',()=>{
+ ready=true;
+ try{update(true);}catch(_){storageFailure();}
+ window.addEventListener('storage',e=>{if(e.key===AUTH||e.key===CHOICE||e.key===null){try{update();}catch(_){storageFailure();}}});
+ setInterval(()=>{try{update();}catch(_){storageFailure();}},500);
+ if(window.ResizeObserver)new ResizeObserver(resize).observe(document.body);
+ window.addEventListener('resize',resize);
+});
+JFCustomWidget.subscribe('submit',()=>{
+ try{update();const valid=!!context&&!!value&&!busy;JFCustomWidget.sendSubmit({valid,value:valid?value:''});}
+ catch(_){storageFailure();JFCustomWidget.sendSubmit({valid:false,value:''});}
+});
+})();
+
+</script></body></html>
