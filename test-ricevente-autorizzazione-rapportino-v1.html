@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORVED — Ricevente autorizzazione rapportino TEST V1</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:5px;font:14px/1.45 Arial,sans-serif;color:#26313b}
+section{padding:10px 12px;border:1px solid #dfe3e8;border-radius:8px}
+h2{font-size:15px;margin:0 0 4px;color:#a52329}
+p{margin:0;color:#58606a}.ok{color:#216041}
+</style>
+</head>
+<body>
+<section><h2>Autorizzazione rapportino — TEST V1</h2><p id="status" role="status" aria-live="polite">In attesa di sincronizzazione…</p></section>
+<script>
+(function(){
+"use strict";
+const AUTH='ORVED_AUTH_BRIDGE_TEST_V1',CHOICE='ORVED_CLIENT_SELECTION_TEST_V1',PROOF='ORVED_RAPPORTINO_AUTH_TEST_V1';
+const status=document.getElementById('status');
+let ready=false,current='',sent=null,height=0;
+function send(value){
+ current=value;
+ if(ready&&sent!==value){JFCustomWidget.sendData({value});sent=value;}
+ status.textContent=value?'Rapportino autorizzato.':'In attesa di accesso, cliente e ID intervento.';
+ status.className=value?'ok':'';
+ if(ready&&typeof JFCustomWidget.requestFrameResize==='function'){
+   const h=Math.ceil(document.body.getBoundingClientRect().height)+8;
+   if(h!==height){height=h;JFCustomWidget.requestFrameResize({height:h});}
+ }
+}
+function refresh(){
+ try{
+   const a=JSON.parse(sessionStorage.getItem(AUTH)||'null'),c=JSON.parse(sessionStorage.getItem(CHOICE)||'null'),d=JSON.parse(sessionStorage.getItem(PROOF)||'null');
+   if(!a||!c||!d||typeof a.token!=='string'||!/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(a.token)||!Number.isFinite(a.until)||a.until<=Date.now()||
+       d.version!==1||!(/^[a-f0-9]{64}$/).test(c.scope||'')||!(/^[a-f0-9]{24}$/).test(c.nonce||'')||d.scope!==c.scope||d.nonce!==c.nonce||
+       d.id!==c.id||!Number.isSafeInteger(d.expires)||d.expires<=Date.now()||d.expires>a.until||typeof d.proof!=='string'||d.proof.length>400){
+     send('');return;
+   }
+   const p=d.proof.split('.');
+   if(p.length!==8||p[0]!=='ORVR1'||p[1]!==c.id||!(/^[1-9]\d{0,8}$/).test(p[1])||
+      p[2]!==d.intervento||!(/^ORV-TEST-\d{4}-\d{4,9}$/).test(p[2])||!(/^[A-Za-z0-9_-]{1,80}$/).test(p[3])||
+      !(/^\d{13}$/).test(p[4])||String(d.expires)!==p[5]||!(/^[a-f0-9]{64}$/).test(p[6])||!(/^[a-f0-9]{64}$/).test(p[7])){
+     send('');return;
+   }
+   // Il controllo crittografico avviene soltanto lato server. Il ricevente
+   // trasporta la prova, non la credenziale usata per l'autenticazione.
+   send(d.proof);
+ }catch(_){send('');status.textContent='Comunicazione locale non disponibile.';}
+}
+if(!window.JFCustomWidget){status.textContent='Aprire all’interno di Jotform.';return;}
+JFCustomWidget.subscribe('ready',()=>{
+ ready=true;
+ refresh();
+ window.addEventListener('storage',e=>{if([AUTH,CHOICE,PROOF,null].includes(e.key))refresh();});
+ setInterval(refresh,500);
+});
+JFCustomWidget.subscribe('submit',()=>{
+ refresh();
+ JFCustomWidget.sendSubmit({valid:!!current,value:current});
+});
+})();
+</script>
+</body>
+</html>
