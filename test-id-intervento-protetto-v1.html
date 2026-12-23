@@ -3,25 +3,40 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORVED — ID Intervento Protetto TEST V1</title>
+<title>ORVED — ID Intervento Protetto TEST V1.1</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;padding:5px;font:15px/1.45 Arial,sans-serif;color:#26313b}
-section{padding:12px;border:1px solid #e0dfe1;border-left:4px solid #a52329;border-radius:10px}
-h2{font-size:17px;margin:0 0 8px;color:#a52329}
-button{display:block;width:100%;border:1px solid #a52329;border-radius:7px;min-height:44px;background:#a52329;color:white;font:600 15px Arial;padding:8px;cursor:pointer}
-button:disabled{background:#f2f2f4;color:#676b72;border-color:#d6d7da;cursor:default}
-button:focus-visible{outline:2px solid #26313b;outline-offset:3px}
+section{padding:12px;border:1px solid #e0dfe1;border-left:4px solid #a52329;border-radius:10px;background:#fff}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+h2{font-size:17px;margin:0;color:#a52329}header small{font-size:11px;color:#686e75}
+button,select{width:100%;border:1px solid #c8cbd0;border-radius:7px;min-height:44px;background:white;color:#26313b;font:15px Arial;padding:9px;min-width:0}
+button{font-weight:600;cursor:pointer}button.primary{background:#a52329;border-color:#a52329;color:white}
+button:disabled,button.primary:disabled{background:#f2f2f4;color:#676b72;border-color:#d6d7da;cursor:default}
+button:focus-visible,select:focus-visible{outline:2px solid #26313b;outline-offset:3px}
+#continueBox{border:1px solid #d6e0e5;border-radius:8px;background:#f2f7f9;padding:10px;margin-top:8px}
+#continueBox label{display:block;color:#26485c;font-weight:600;margin-bottom:6px}
+#continueBox button{margin-top:7px;background:#28485e;color:#fff;border-color:#28485e}
+#continueBox button:disabled{background:#e5e9ec;color:#6b7177;border-color:#d5dadd}
+#retry{margin-top:8px;background:#fff}
 .notice{font-size:13px;margin:8px 0 0;color:#58606a}.notice.bad{color:#a52329}.notice.ok{color:#216041}
 #number{font-size:20px;letter-spacing:.3px;overflow-wrap:anywhere;display:block;color:#233649}
+#mode{font-size:12px;font-weight:600;color:#216041;margin-bottom:3px}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <section aria-label="Identificativo intervento">
-<h2>ID intervento</h2>
-<strong id="number" hidden></strong>
-<button id="reserve" type="button" disabled>Genera ID per nuovo intervento</button>
+<header><h2>ID intervento</h2><small>TEST V1.1</small></header>
+<div id="chosen" hidden><div id="mode"></div><strong id="number"></strong></div>
+<button id="reserve" class="primary" type="button" disabled>+ Nuovo intervento</button>
+<div id="continueBox" hidden>
+<label for="openSelect">Prosegui un intervento aperto</label>
+<select id="openSelect"><option value="">Seleziona intervento…</option></select>
+<p id="info" class="notice" hidden></p>
+<button id="continue" type="button" disabled>Prosegui intervento</button>
+</div>
+<button id="retry" type="button" hidden>Ricarica interventi aperti</button>
 <p id="status" class="notice" role="status" aria-live="polite">In attesa di autenticazione e selezione cliente.</p>
 </section>
 <script>
@@ -30,7 +45,9 @@ button:focus-visible{outline:2px solid #26313b;outline-offset:3px}
 const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
 const AUTH='ORVED_AUTH_BRIDGE_TEST_V1',CHOICE='ORVED_CLIENT_SELECTION_TEST_V1';
 const $=id=>document.getElementById(id);
-let ready=false,context=null,value='',sent=null,busy=false,epoch=0,lastHeight=-1;
+const validID=id=>typeof id==='string'&&/^ORV-TEST-\d{4}-\d{4,9}$/.test(id);
+let ready=false,context=null,value='',mode='',sent=null,busy=false,epoch=0,lastHeight=-1;
+let list=null,failure=false,notice='',kind='',activeController=null;
 function resize(){
  if(!ready||typeof JFCustomWidget.requestFrameResize!=='function')return;
  const h=Math.ceil(document.body.getBoundingClientRect().height)+8;
@@ -46,52 +63,117 @@ function readContext(){
  return {token:a.token,raw,id:c.id,scope:c.scope,nonce:c.nonce};
 }
 function send(v,force=false){value=v;if(ready&&(force||sent!==v)){JFCustomWidget.sendData({value:v});sent=v;}}
-function show(msg,kind=''){
- $('status').textContent=msg;$('status').className='notice'+(kind?' '+kind:'');
+function date(v){return v.split('-').reverse().join('/');}
+function duration(n){return Math.floor(n/60)+'h '+String(n%60).padStart(2,'0')+'m';}
+function selected(){return Array.isArray(list)?list.find(x=>x.ID_Intervento===$('openSelect').value):null;}
+function render(){
+ const row=selected();
+ $('chosen').hidden=!value;$('number').textContent=value;$('mode').textContent=mode;
  $('reserve').hidden=!!value;
- $('reserve').disabled=!ready||!context||busy;
- $('number').hidden=!value;$('number').textContent=value;
+ $('reserve').disabled=!ready||!context||busy||list===null;
+ $('continueBox').hidden=!!value||!context||!list||!list.length;
+ $('openSelect').disabled=busy||!!value;
+ $('continue').disabled=busy||!row||!!value;
+ $('info').hidden=!row;
+ $('info').textContent=row?'Ultimo rapportino: '+date(row.Data_Ultimo_Rapportino)+' · '+row.Numero_Rapportini+(row.Numero_Rapportini===1?' rapportino':' rapportini')+' · durata complessiva: '+duration(row.Durata_Minuti):'';
+ $('retry').hidden=!!value||!context||!failure;
+ $('retry').disabled=busy;
+ $('status').textContent=notice;$('status').className='notice'+(kind?' '+kind:'');
  resize();
 }
-function reset(next){epoch++;busy=false;context=next;send('',true);show(context?'Cliente selezionato. Genera il numero per il nuovo intervento.':'Accedi e seleziona un cliente.');}
+function message(text,k=''){notice=text;kind=k;render();}
+function options(rows){
+ const el=$('openSelect');el.textContent='';
+ const blank=document.createElement('option');blank.value='';blank.textContent='Seleziona intervento…';el.appendChild(blank);
+ for(const row of rows){const o=document.createElement('option');o.value=row.ID_Intervento;o.textContent=row.ID_Intervento+' — '+date(row.Data_Primo_Rapportino);el.appendChild(o);}
+ el.value='';
+}
+function invalidate(){
+ epoch++;busy=false;
+ if(activeController){activeController.abort();activeController=null;}
+}
+function reset(next){
+ invalidate();context=next;list=null;failure=false;mode='';options([]);send('',true);
+ message(context?'Caricamento interventi aperti…':'Accedi e seleziona un cliente.');
+ if(context)loadOpen();
+}
 function update(force=false){
  const next=readContext();
  if(force||!same(next,context)){reset(next);return true;}
  return false;
 }
-function storageFailure(){epoch++;busy=false;context=null;try{send('',true);}catch(_){}show('Memoria della scheda non disponibile.','bad');}
-async function request(){
- if(!ready)return;
- try{update();}catch(_){storageFailure();return;}
- if(!context||busy||value)return;
+function storageFailure(){invalidate();context=null;list=null;mode='';failure=false;try{send('',true);}catch(_){}message('Memoria della scheda non disponibile.','bad');}
+function validDate(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;}
+function current(c,seq){return seq===epoch&&same(c,readContext());}
+async function request(action,extra={}){
  const c=context,seq=++epoch;
- busy=true;show('Generazione in corso…');
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+ busy=true;render();
+ const controller=new AbortController();activeController=controller;
+ const timer=setTimeout(()=>controller.abort(),30000);
  try{
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.token));
   const scope=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
-  if(seq!==epoch||!same(c,readContext()))return;
+  if(!current(c,seq))return null;
   if(scope!==c.scope)throw Error('Selezione non valida');
   const response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',
-     body:new URLSearchParams({action:'prenotaintervento',token:c.token,ID_Cliente:c.id,ID_Richiesta:c.nonce}),signal:controller.signal});
+     body:new URLSearchParams({action,token:c.token,ID_Cliente:c.id,...extra}),signal:controller.signal});
   if(!response.ok)throw Error('HTTP');
   const data=await response.json();
-  if(seq!==epoch||!same(c,readContext()))return;
-  if(!data||data.ok!==true){
-    show(String(data?.errore||data?.messaggio||'Prenotazione non riuscita. Riprova.'),'bad');
-    return;
-  }
-  if(data.ambiente!=='TEST'||data.ID_Cliente!==c.id||data.Stato!=='RISERVATO'||typeof data.ID_Intervento!=='string'||!/^ORV-TEST-\d{4}-\d{4,9}$/.test(data.ID_Intervento))throw Error('Risposta non valida');
-  send(data.ID_Intervento);show('Numero riservato. Il rapportino non è ancora stato inviato.','ok');
- }catch(_){
-  if(seq===epoch&&same(c,context))show('Generazione non confermata. Riprova: la richiesta non duplicherà il numero già assegnato.','bad');
+  if(!current(c,seq))return null;
+  if(!data||data.ok!==true)return {ok:false};
+  if(data.ambiente!=='TEST'||data.ID_Cliente!==c.id)throw Error('Risposta non valida');
+  return data;
  }finally{
   clearTimeout(timer);
-  if(seq===epoch){busy=false;try{if(!update()){$('reserve').disabled=!context;resize();}}catch(_){storageFailure();}}
+  if(seq===epoch){activeController=null;busy=false;render();}
  }
 }
-$('reserve').addEventListener('click',request);
-if(!window.JFCustomWidget){show('Aprire all’interno del modulo Jotform.');return;}
+async function loadOpen(){
+ if(!ready||!context||busy||value)return;
+ const c=context;
+ list=null;failure=false;options([]);message('Caricamento interventi aperti…');
+ try{
+  const data=await request('interventiaperti');
+  if(!data||!same(c,context))return;
+  if(!data.ok||!Array.isArray(data.results))throw Error('Elenco');
+  const ids=new Set();
+  for(const row of data.results){
+   if(!row||!validID(row.ID_Intervento)||ids.has(row.ID_Intervento)||!validDate(row.Data_Primo_Rapportino)||!validDate(row.Data_Ultimo_Rapportino)||
+      row.Data_Primo_Rapportino>row.Data_Ultimo_Rapportino||!Number.isSafeInteger(row.Numero_Rapportini)||row.Numero_Rapportini<1||
+      !Number.isSafeInteger(row.Durata_Minuti)||row.Durata_Minuti<0)throw Error('Elenco non valido');
+   ids.add(row.ID_Intervento);
+  }
+  list=data.results;options(list);
+  message(list.length?list.length+(list.length===1?' intervento aperto per questo cliente.':' interventi aperti per questo cliente.'):'Nessun intervento aperto per questo cliente.');
+ }catch(_){if(same(c,context)){list=null;failure=true;message('Impossibile verificare gli interventi aperti. Riprova dopo aver aggiornato il servizio TEST.','bad');}}
+}
+async function choose(resume){
+ if(!ready)return;
+ try{update();}catch(_){storageFailure();return;}
+ if(!context||busy||value||list===null)return;
+ const row=resume?selected():null;
+ if(resume&&!row)return;
+ const c=context;
+ message(resume?'Verifica dell’intervento aperto…':'Generazione in corso…');
+ try{
+  const data=await request(resume?'proseguiintervento':'prenotaintervento',resume?{ID_Intervento:row.ID_Intervento}:{ID_Richiesta:c.nonce});
+  if(!data||!same(c,context))return;
+  if(!data.ok){
+   if(resume){list=null;failure=true;options([]);message('Intervento non disponibile. Ricarica l’elenco.','bad');}
+   else message('Prenotazione non confermata. Riprova con lo stesso cliente.','bad');
+   return;
+  }
+  if(!validID(data.ID_Intervento)||data.Stato!==(resume?'APERTO':'RISERVATO')||(resume&&data.ID_Intervento!==row.ID_Intervento))throw Error('Risposta non valida');
+  mode=resume?'PROSECUZIONE INTERVENTO':'NUOVO INTERVENTO';
+  send(data.ID_Intervento);
+  message(resume?'Numero originale confermato. Compila il nuovo rapportino per la giornata di oggi.':'Numero riservato. Il rapportino non è ancora stato inviato.','ok');
+ }catch(_){if(same(c,context))message(resume?'Prosecuzione non confermata. Riprova.':'Generazione non confermata. Riprova: la richiesta non duplicherà il numero già assegnato.','bad');}
+}
+$('reserve').addEventListener('click',()=>choose(false));
+$('continue').addEventListener('click',()=>choose(true));
+$('openSelect').addEventListener('change',render);
+$('retry').addEventListener('click',()=>{try{if(!update())loadOpen();}catch(_){storageFailure();}});
+if(!window.JFCustomWidget){message('Aprire all’interno del modulo Jotform.');return;}
 JFCustomWidget.subscribe('ready',()=>{
  ready=true;
  try{update(true);}catch(_){storageFailure();}
@@ -105,5 +187,6 @@ JFCustomWidget.subscribe('submit',()=>{
  catch(_){storageFailure();JFCustomWidget.sendSubmit({valid:false,value:''});}
 });
 })();
-
-</script></body></html>
+</script>
+</body>
+</html>
