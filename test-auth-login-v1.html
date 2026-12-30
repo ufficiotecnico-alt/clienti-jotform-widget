@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORVED – Accesso tecnico TEST V1.1</title>
+<title>ORVED – Accesso tecnico TEST V1.2</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -20,19 +20,25 @@ button:focus-visible,input:focus-visible{outline:2px solid #356c9d;outline-offse
 .notice{padding:9px 10px;background:#f0f4f7;border-radius:6px;margin:10px 0 0;color:#42505e}
 .notice.ok{background:#e8f3eb;color:#245b37}.notice.bad{background:#fff0ef;color:#902026}
 small{display:block;color:#54606b;margin-top:6px}
+.remember{display:flex;align-items:center;gap:8px;margin-top:12px;font-weight:600;cursor:pointer}
+.remember input{width:20px;height:20px;min-height:20px;flex:none;margin:0}
+#retryRestore{margin-top:8px}
 p{margin:6px 0}strong{font-weight:700}
 .result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
 [hidden]{display:none!important}
 @media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
-</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.1</h2>
+</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.2</h2>
 <div id="login">
 <label for="email">Email autorizzata</label>
 <div class="row"><div><input id="email" type="email" required autocomplete="email" maxlength="254" placeholder="nome@dominio.it"></div><button id="request" type="button">Richiedi codice</button></div>
 <label for="code">Codice ricevuto</label>
 <div class="row"><div><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 cifre"></div><button id="enter" type="button">Accedi</button></div>
+<label class="remember" for="remember"><input id="remember" type="checkbox">Mantieni l’accesso per 8 ore</label>
+<small id="rememberHint">Solo su un dispositivo personale o autorizzato. Esci per terminare la sessione.</small>
 <small>Codice monouso, valido 10 minuti.</small>
+<button type="button" class="secondary" id="retryRestore" hidden>Riprova accesso conservato</button>
 </div>
-<div id="account" hidden><strong id="identity"></strong><p id="count"></p><small id="expiry"></small><div class="actions"><button type="button" class="secondary" id="check">Verifica sessione</button><button type="button" id="logout">Esci</button></div></div>
+<div id="account" hidden><strong id="identity"></strong><p id="count"></p><small id="expiry"></small><small id="persistInfo"></small><div class="actions"><button type="button" class="secondary" id="check">Verifica sessione</button><button type="button" id="logout">Esci</button></div></div>
 <p id="status" class="notice" role="status" aria-live="polite">Accesso non effettuato.</p>
 </main><script>
 (function(){
@@ -40,21 +46,77 @@ p{margin:6px 0}strong{font-weight:700}
 
 const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
 const KEY='ORVED_AUTH_BRIDGE_TEST_V1';
+const SAVED=KEY+':remember:v1'; // Solo TEST, mai OTP/email/cliente/dati del rapportino.
+const DRAFT_KEYS=['ORVED_CLIENT_SELECTION_TEST_V1','orved_rapportino_protetto_test_v1','orved_rapportino_protetto_test_v1:sync','ORVED_RAPPORTINO_AUTH_TEST_V1'];
+const MAX_MS=8*60*60*1000;
+const validToken=t=>typeof t==='string'&&/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(t);
+let persistentOK=false,bound='';
 const $=id=>document.getElementById(id);
 let ready=false;
 function resize(){if(ready&&window.JFCustomWidget&&typeof JFCustomWidget.requestFrameResize==='function'){JFCustomWidget.requestFrameResize({height:Math.ceil(document.body.getBoundingClientRect().height)+8});}}
 function status(message,kind=''){const el=$('status');el.textContent=message;el.className='notice'+(kind?' '+kind:'');resize();}
 function testStorage(){const key=KEY+':probe';sessionStorage.setItem(key,'1');sessionStorage.removeItem(key);}
-function readSession(){
-  const raw=sessionStorage.getItem(KEY);
+function decode(raw){
   if(!raw)return null;
-  let s;try{s=JSON.parse(raw);}catch(_){sessionStorage.removeItem(KEY);return null;}
-  if(!s||typeof s.token!=='string'||!(/^[a-f0-9]{64}\.[a-f0-9]{64}$/).test(s.token)||!Number.isFinite(s.until)||s.until<=Date.now()){
-    sessionStorage.removeItem(KEY);return null;
-  }
+  try{
+    const s=JSON.parse(raw);
+    return s&&validToken(s.token)&&Number.isSafeInteger(s.until)&&s.until>Date.now()&&s.until<=Date.now()+MAX_MS?{token:s.token,until:s.until}:null;
+  }catch(_){return null;}
+}
+function readSession(){
+  const raw=sessionStorage.getItem(KEY),s=decode(raw);
+  if(raw&&!s)sessionStorage.removeItem(KEY);
   return s;
 }
-function clearIfCurrent(token){const s=readSession();if(s&&s.token===token)sessionStorage.removeItem(KEY);}
+function testPersistent(){
+  const k=SAVED+':probe';
+  try{localStorage.setItem(k,'1');localStorage.removeItem(k);return true;}catch(_){return false;}
+}
+function persistentUnavailable(){
+  persistentOK=false;
+  $('remember').checked=false;
+  $('rememberHint').textContent='Il browser non consente di conservare l’accesso. Potrai accedere normalmente nella scheda.';
+}
+function readSaved(){
+  if(!persistentOK)return null;
+  try{
+    const raw=localStorage.getItem(SAVED),s=decode(raw);
+    if(raw&&!s)localStorage.removeItem(SAVED);
+    return s;
+  }catch(_){persistentUnavailable();return null;}
+}
+function discardSaved(token){
+  if(!persistentOK)return false;
+  try{
+    const raw=localStorage.getItem(SAVED),s=decode(raw);
+    if(raw&&(!s||!token||s.token===token)){localStorage.removeItem(SAVED);if(localStorage.getItem(SAVED)===raw)throw Error('Rimozione non confermata');}
+    return true;
+  }catch(_){persistentUnavailable();return false;}
+}
+function saveRemembered(s){
+  if(!persistentOK)return false;
+  try{
+    const raw=JSON.stringify(s);
+    localStorage.setItem(SAVED,raw);
+    if(localStorage.getItem(SAVED)!==raw)throw Error('Conservazione non confermata');
+    return true;
+  }catch(_){try{localStorage.removeItem(SAVED);}catch(_){}persistentUnavailable();return false;}
+}
+function clearDraft(){for(const k of DRAFT_KEYS)sessionStorage.removeItem(k);}
+function activateSession(s,reset){
+  if(reset)clearDraft();
+  sessionStorage.setItem(KEY,JSON.stringify(s));
+  const check=readSession();
+  if(!check||check.token!==s.token||check.until!==s.until)throw Error('Sessione non conservata');
+  seen=s.token;
+}
+function clearIfCurrent(token){
+  const s=readSession();
+  if(s&&s.token===token){sessionStorage.removeItem(KEY);clearDraft();}
+  discardSaved(token);if(bound===token)bound='';
+}
+function sameSession(a,b){return !!a&&!!b&&a.token===b.token&&a.until===b.until;}
+function validExpiry(r,until){return Number.isSafeInteger(r.scadenzaSessione)&&r.scadenzaSessione===until&&until>Date.now()&&until<=Date.now()+MAX_MS;}
 async function call(action,params={}){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),30000);
@@ -77,33 +139,57 @@ function initWidget(){
 
 
 let busy=false,storageOK=false,seen='';
-const controls=['email','code','request','enter','check','logout'].map($);
-function setBusy(next){busy=next;controls.forEach(e=>e.disabled=next||!storageOK);}
-function showLogin(message='Accesso non effettuato.',kind=''){
+const controls=['email','code','request','enter','check','logout','retryRestore'].map($);
+function setBusy(next){busy=next;controls.forEach(e=>e.disabled=next||!storageOK);$('remember').disabled=next||!storageOK||!persistentOK;}
+function showLogin(message='Accesso non effettuato.',kind='',retry=false){
+  $('retryRestore').hidden=!retry;
   $('login').hidden=false;$('account').hidden=true;$('identity').textContent='';$('count').textContent='';$('expiry').textContent='';$('code').value='';status(message,kind);
 }
-function showAccount(r){
+function showAccount(r,notice=''){
+  $('retryRestore').hidden=true;
   $('code').value='';$('login').hidden=true;$('account').hidden=false;
   $('identity').textContent=String(r.nome||'Tecnico')+' — '+String(r.ruolo||'');
   $('count').textContent='Accessi effettuati: '+r.accessi+(r.max===null?' (senza limite)':' / '+r.max);
   $('expiry').textContent='Sessione valida fino al '+new Date(r.scadenzaSessione).toLocaleString('it-IT',{timeZone:'Europe/Rome'});
-  status('Accesso autorizzato. Il widget clienti può utilizzare questa sessione.','ok');
+  $('persistInfo').textContent=bound&&bound===seen?'Accesso conservato su questo dispositivo fino alla scadenza.':'Accesso valido nella scheda corrente.';
+  status(notice||'Accesso autorizzato. Il widget clienti può utilizzare questa sessione.',notice?'':'ok');
 }
 function storageFailure(){storageOK=false;setBusy(false);showLogin('Memoria della scheda non disponibile. Impossibile condividere la sessione.','bad');}
 function validEmail(){return $('email').value.trim()&&$('email').checkValidity();}
 function current(){return readSession();}
+// Il ripristino si esegue soltanto all'apertura o su richiesta esplicita.
+// Il token conservato non viene pubblicato ai widget prima della conferma del server.
+async function restore(){
+ if(busy||!storageOK)return;
+ let s;try{if(current()){await refresh();return;}s=readSaved();}catch(_){storageFailure();return;}
+ if(!s){showLogin('Accesso non effettuato.');return;}
+ setBusy(true);status('Verifica dell’accesso conservato…');
+ try{
+  const result=await call('verificasessione',{token:s.token});
+  if(!sameSession(s,readSaved())||current()){showLogin('Accesso cambiato. Verifica la sessione.', 'bad',true);return;}
+  if(result.ok&&validExpiry(result,s.until)){
+    try{activateSession(s,true);bound=s.token;}catch(_){clearIfCurrent(s.token);storageFailure();return;}
+    showAccount(result);
+  }else if(!result.ok&&String(result.errore||'').includes('Accesso negato')||result.ok){
+    discardSaved(s.token);showLogin('Accesso conservato scaduto o non valido. Richiedi un nuovo codice.','bad');
+  }else showLogin('Verifica dell’accesso non disponibile. Riprova.','bad',true);
+ }catch(_){showLogin('Impossibile verificare l’accesso conservato. Riprova quando la connessione è disponibile.','bad',true);}
+ finally{setBusy(false);}
+}
 async function refresh(){
  if(busy||!storageOK)return;
  let s;try{s=current();seen=s?s.token:'';}catch(_){storageFailure();return;}
  if(!s){showLogin();return;}
+ const remembered=readSaved();bound=sameSession(s,remembered)?s.token:'';
  setBusy(true);status('Verifica della sessione…');
  try{
   const result=await call('verificasessione',{token:s.token});
-  const now=current();if(!now||now.token!==s.token){showLogin();return;}
-  if(result.ok){showAccount(result);}
-  else if(result.errore&&result.errore.includes('Accesso negato')){clearIfCurrent(s.token);seen='';showLogin('Sessione non valida. Effettua nuovamente l’accesso.','bad');}
-  else {showLogin('Verifica della sessione non disponibile. Riprova.','bad');}
- }catch(_){showLogin('Impossibile verificare la sessione. Riprova.','bad');}
+  const now=current();if(!sameSession(now,s)){showLogin();return;}
+  if(bound===s.token&&persistentOK&&!sameSession(s,readSaved())){clearIfCurrent(s.token);seen='';showLogin('Sessione terminata su questo dispositivo.');return;}
+  if(result.ok&&validExpiry(result,s.until)){showAccount(result);}
+  else if(result.ok||String(result.errore||'').includes('Accesso negato')){clearIfCurrent(s.token);seen='';showLogin('Sessione non valida. Effettua nuovamente l’accesso.','bad');}
+  else {showLogin('Verifica della sessione non disponibile. Riprova.','bad',true);}
+ }catch(_){showLogin('Impossibile verificare la sessione. Riprova.','bad',true);}
  finally{setBusy(false);}
 }
 $('request').onclick=async()=>{
@@ -127,31 +213,59 @@ $('enter').onclick=async()=>{
  try{
   const r=await call('verificacodice',{email:$('email').value.trim(),code:$('code').value.trim()});
   if(!r.ok){status('Accesso non autorizzato. Controlla il codice e la sua validità.','bad');return;}
-  if(typeof r.token!=='string'||!(/^[a-f0-9]{64}\.[a-f0-9]{64}$/).test(r.token)||!Number.isFinite(r.scadenzaSessione)||r.scadenzaSessione<=Date.now())throw Error('Sessione non valida');
-  try{sessionStorage.setItem(KEY,JSON.stringify({token:r.token,until:r.scadenzaSessione}));seen=r.token;}
-  catch(_){try{await call('esci',{token:r.token});}catch(_){}storageFailure();return;}
-  showAccount(r);
+  const s={token:r.token,until:r.scadenzaSessione};
+  if(!validToken(s.token)||!validExpiry(r,s.until))throw Error('Sessione non valida');
+  const want=$('remember').checked;
+  try{activateSession(s,true);}
+  catch(_){try{await call('esci',{token:s.token});}catch(_){}storageFailure();return;}
+  const removed=discardSaved();bound='';
+  if(want&&saveRemembered(s))bound=s.token;
+  showAccount(r,(want&&!bound)||(!removed&&persistentOK)?'Accesso autorizzato nella scheda, ma conservazione non confermata.':'');
  }catch(_){status('Comunicazione con il servizio non riuscita. Verifica prima di richiedere un altro codice.','bad');}
  finally{$('code').value='';setBusy(false);}
 };
 $('check').onclick=refresh;
+$('retryRestore').onclick=restore;
 $('logout').onclick=async()=>{
  if(busy||!storageOK)return;
- let s;try{s=current();sessionStorage.removeItem(KEY);seen='';}catch(_){storageFailure();return;}
+ let s,removed=true;
+ try{
+  s=current();
+  if(s){removed=discardSaved(s.token);sessionStorage.removeItem(KEY);clearDraft();}
+  bound='';seen='';
+ }catch(_){storageFailure();return;}
  showLogin('Disconnessione in corso…');setBusy(true);
  try{
   if(!s){status('Disconnesso.','ok');return;}
   const r=await call('esci',{token:s.token});
-  status(r.ok?'Disconnesso.':'Disconnesso dalla scheda; revoca sul server non confermata.',r.ok?'ok':'bad');
- }catch(_){status('Disconnesso dalla scheda; revoca sul server non confermata.','bad');}
+  status(r.ok?'Disconnesso.':removed?'Disconnesso dalla scheda; revoca sul server non confermata.':'Disconnessione non confermata. Verifica la revoca sul server e cancella i dati del sito.',r.ok?'ok':'bad');
+ }catch(_){status(removed?'Disconnesso dalla scheda; revoca sul server non confermata.':'Disconnessione non confermata. Verifica la revoca sul server e cancella i dati del sito.','bad');}
  finally{setBusy(false);}
 };
 function watch(){
  if(busy||!storageOK)return;
- try{const s=current(),token=s?s.token:'';if(token!==seen){seen=token;refresh();}}catch(_){storageFailure();}
+ try{
+  const s=current(),token=s?s.token:'';
+  if(bound&&persistentOK){
+    const remembered=readSaved();
+    if(token===bound&&!sameSession(s,remembered)){
+      sessionStorage.removeItem(KEY);clearDraft();bound='';seen='';showLogin('Sessione terminata su questo dispositivo.');return;
+    }
+  }
+  if(token!==seen){
+    if(seen&&!token){discardSaved(seen);clearDraft();bound='';}
+    seen=token;refresh();
+  }
+ }catch(_){storageFailure();}
 }
 initWidget();
-try{testStorage();storageOK=true;setBusy(false);refresh();window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)watch();});setInterval(watch,1000);}catch(_){storageFailure();}
+try{
+  testStorage();storageOK=true;
+  persistentOK=testPersistent();if(!persistentOK)persistentUnavailable();
+  setBusy(false);if(current())refresh();else restore();
+  window.addEventListener('storage',e=>{if(e.key===KEY||e.key===SAVED||e.key===null)watch();});
+  setInterval(watch,1000);
+}catch(_){storageFailure();}
 
 })();
 </script></body></html>
