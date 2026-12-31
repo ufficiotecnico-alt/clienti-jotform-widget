@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ORVED — Tecnici e ore lavorate TEST V1.0a</title>
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:8px;font:15px/1.45 Arial,sans-serif;color:#202b35;background:transparent}
+main{border:1px solid #d5dce1;border-radius:12px;background:#fff;overflow:hidden}
+header{background:#263e51;color:white;padding:13px 15px}
+h2{font-size:19px;margin:0;font-weight:700}header small{color:#e2ebf0}
+section{padding:12px 14px}label{display:block;font-weight:600;margin:0 0 4px}
+input,select,button{font:inherit;min-height:44px;border-radius:7px;max-width:100%}
+input,select{width:100%;border:1px solid #98a2aa;padding:8px;background:#fff;color:#202b35;font-size:16px}
+input[type=checkbox]{width:20px;height:20px;min-height:20px;margin:0;flex:none}
+button{border:1px solid #aeb8bf;color:#253746;background:white;padding:8px 13px;font-weight:600;cursor:pointer}
+button:disabled,select:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rows{display:grid;gap:8px;margin:12px 0}
+.team-card{background:#f8fafb;border:1px solid #d5dce1;border-radius:8px;padding:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tech-name{font-weight:700;font-size:16px;overflow-wrap:anywhere}
+.small{color:#52606b;font-size:13px;margin:4px 0}
+.check{display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:400}
+.pause-grid{margin-top:10px}.net{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;padding:8px 0 0;border-top:1px solid #d5dce1;color:#245b37}.net strong{white-space:nowrap}
+.total{background:#e8f3eb;border-radius:8px;padding:13px;color:#245b37;display:flex;justify-content:space-between;gap:8px;margin-top:12px;align-items:center}
+.total strong{font-size:20px;white-space:nowrap}
+.notice{background:#f0f4f7;color:#364652;padding:9px 10px;border-radius:7px;margin:10px 0 0;overflow-wrap:anywhere}
+.notice.bad{background:#fff0ef;color:#902026}.notice.ok{background:#e8f3eb;color:#245b37}
+#retry,#refresh{margin-top:8px}[hidden]{display:none!important}
+@media(max-width:350px){body{padding:4px}section{padding:10px}.grid{gap:7px}}
+</style></head>
+<body><main><header><h2>Tecnici e ore lavorate</h2><small>TEST V1.0a · Sola anteprima (invio non abilitato)</small></header>
+<section>
+<div id="fields" hidden>
+<div class="grid"><div><label for="start">Ora inizio</label><input id="start" type="time" required></div><div><label for="end">Ora fine</label><input id="end" type="time" required></div></div>
+<p class="small">Durata dell'intervento: <strong id="elapsed">—</strong></p>
+<div id="techs" class="rows"></div>
+<div id="addBox" hidden><label for="add">+ Aggiungi tecnico</label><select id="add"><option value="">Seleziona nominativo</option></select></div>
+<p id="none" class="small" hidden>Nessun altro nominativo disponibile.</p>
+<div class="total"><span>Manodopera effettiva totale</span><strong id="total">—</strong></div>
+</div>
+<p id="status" role="status" aria-live="polite" class="notice">Accedi e seleziona un intervento.</p>
+<button type="button" id="retry" hidden>Riprova verifica</button>
+<button type="button" id="refresh" hidden>Aggiorna elenco tecnici</button>
+</section></main>
+<script>
+
+(function(){
+"use strict";
+const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
+const AUTH='ORVED_AUTH_BRIDGE_TEST_V1',CHOICE='ORVED_CLIENT_SELECTION_TEST_V1',PROOF='ORVED_RAPPORTINO_AUTH_TEST_V1';
+const UID=/^[A-Za-z0-9_-]{1,80}$/,HEX=/^[a-f0-9]{64}$/,MAX_MS=8*3600000;
+const $=id=>document.getElementById(id);
+let ready=false,ctx=null,list=[],rows=[],limit=10,rosterLoaded=false,rosterBusy=false;
+let seq=0,controller=null,timer=null,signed='',signedRaw='',lastSent=null,lastHeight=-1;
+function resize(){if(!ready||!window.JFCustomWidget||typeof JFCustomWidget.requestFrameResize!=='function')return;const h=Math.ceil(document.body.getBoundingClientRect().height)+8;if(h!==lastHeight){lastHeight=h;JFCustomWidget.requestFrameResize({height:h});}}
+function notice(message,kind=''){const e=$('status');e.textContent=message;e.className='notice'+(kind?' '+kind:'');resize();}
+function send(value,force=false){if(ready&&(force||value!==lastSent)){JFCustomWidget.sendData({value});lastSent=value;}}
+function validToken(t){return typeof t==='string'&&/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(t);}
+function readCtx(){
+  const ar=sessionStorage.getItem(AUTH),cr=sessionStorage.getItem(CHOICE),pr=sessionStorage.getItem(PROOF);
+  if(!ar||!cr||!pr)return null;
+  let a,c,p;try{a=JSON.parse(ar);c=JSON.parse(cr);p=JSON.parse(pr);}catch(_){return null;}
+  if(!a||!validToken(a.token)||!Number.isSafeInteger(a.until)||a.until<=Date.now()||a.until>Date.now()+MAX_MS||
+     !c||typeof c.id!=='string'||!/^[1-9]\d{0,8}$/.test(c.id)||!HEX.test(c.scope||'')||!/^[a-f0-9]{24}$/.test(c.nonce||'')||
+     !p||p.version!==1||p.id!==c.id||p.scope!==c.scope||p.nonce!==c.nonce||
+     !/^ORV-TEST-\d{4}-\d{4,9}$/.test(p.intervento||'')||p.expires!==a.until||typeof p.proof!=='string'||p.proof.length>400)return null;
+  const z=p.proof.split('.');
+  if(z.length!==8||z[0]!=='ORVR1'||z[1]!==c.id||z[2]!==p.intervento||!UID.test(z[3])||
+     !/^\d{13}$/.test(z[4])||z[5]!==String(a.until)||!HEX.test(z[6])||!HEX.test(z[7]))return null;
+  return {ar,cr,pr,token:a.token,scope:c.scope,id:c.id,intervento:p.intervento,proof:p.proof,uid:z[3],proofId:z[6],issued:Number(z[4]),until:a.until};
+}
+function same(a,b){return a===null&&b===null||!!a&&!!b&&a.ar===b.ar&&a.cr===b.cr&&a.pr===b.pr;}
+function tickTime(v){return typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):NaN;}
+function elapsed(){return tickTime($('end').value)-tickTime($('start').value);}
+function fmt(n){return Number.isSafeInteger(n)&&n>=0?Math.floor(n/60)+' h '+String(n%60).padStart(2,'0')+' min':'—';}
+function rowMinutes(r){if(r.full)return elapsed();if(!/^\d{1,2}$/.test(r.hours)||!/^\d{1,2}$/.test(r.minutes)||Number(r.hours)>23||Number(r.minutes)>59)return NaN;return Number(r.hours)*60+Number(r.minutes);}
+function newRow(id){return {id,full:true,hours:'',minutes:'',pause:false,pauseMinutes:''};}
+function pauseMinutes(r){if(!r.pause)return 0;return /^\d{1,4}$/.test(r.pauseMinutes)&&Number(r.pauseMinutes)>0?Number(r.pauseMinutes):NaN;}
+function rowNet(r){const n=rowMinutes(r),p=pauseMinutes(r),d=elapsed();return Number.isSafeInteger(n)&&n>=1&&n<=d&&Number.isSafeInteger(p)&&p>=0&&p<n?n-p:NaN;}
+function draft(){
+  const duration=elapsed();
+  if(!ctx||!rosterLoaded||!Number.isSafeInteger(duration)||duration<1||!rows.length||rows.length>limit||rows[0].id!==ctx.uid)return null;
+  const ids=new Set(),tech=[];
+  for(const r of rows){const n=rowMinutes(r),p=pauseMinutes(r);if(ids.has(r.id)||!list.some(t=>t.ID_Tecnico===r.id)||!Number.isSafeInteger(rowNet(r)))return null;ids.add(r.id);tech.push({ID_Tecnico:r.id,Minuti_Presenza:n,Pausa_Effettuata:r.pause,Minuti_Pausa:p});}
+  return {Ora_Inizio:$('start').value,Ora_Fine:$('end').value,Tecnici:tech};
+}
+function el(tag,props={},text=''){const n=document.createElement(tag);for(const [k,v] of Object.entries(props)){if(k==='className')n.className=v;else n[k]=v;}if(text)n.textContent=text;return n;}
+function labelFor(id,text){return el('label',{htmlFor:id},text);}
+function refreshTotals(){
+  const dur=elapsed();$('elapsed').textContent=dur>0?fmt(dur):'—';
+  for(const r of rows){const view=$('work-'+r.id);if(view)view.textContent=fmt(rowNet(r));if(r.full){const h=$('h-'+r.id),m=$('m-'+r.id);if(h)h.value=dur>0?String(Math.floor(dur/60)):'';if(m)m.value=dur>0?String(dur%60):'';}}
+  const d=draft();$('total').textContent=d?fmt(d.Tecnici.reduce((sum,t)=>sum+t.Minuti_Presenza-t.Minuti_Pausa,0)):'—';resize();
+}
+function render(){
+  $('fields').hidden=!rosterLoaded;
+  const root=$('techs');root.replaceChildren();
+  const names=new Map();for(const t of list){const k=t.Nome.normalize('NFC').replace(/\s+/g,' ').toLocaleLowerCase('it');names.set(k,(names.get(k)||0)+1);}
+  const title=t=>names.get(t.Nome.normalize('NFC').replace(/\s+/g,' ').toLocaleLowerCase('it'))>1?t.Nome+' ('+t.ID_Tecnico+')':t.Nome;
+  for(const [i,r] of rows.entries()){
+    const t=list.find(t=>t.ID_Tecnico===r.id),display=t?title(t):'Nominativo non più disponibile ('+r.id+')';
+    const card=el('div',{className:'team-card'}),top=el('div',{className:'row'}),name=el('div',{className:'tech-name'},display);
+    top.append(name);
+    if(i>0){const remove=el('button',{type:'button'},'Rimuovi');remove.setAttribute('aria-label','Rimuovi '+display);remove.onclick=()=>{rows=rows.filter(x=>x.id!==r.id);render();changed();};top.append(remove);}
+    card.append(top);
+    if(i===0)card.append(el('p',{className:'small'},'Tecnico autenticato'));
+    const check=el('label',{className:'check'}),box=el('input',{type:'checkbox',checked:r.full,id:'full-'+r.id});
+    check.append(box,document.createTextNode('Presente per tutta la durata dell’intervento'));card.append(check);
+    const grid=el('div',{className:'grid'}),h=el('input',{id:'h-'+r.id,type:'number',inputMode:'numeric',min:'0',max:'23',step:'1',value:r.hours,disabled:r.full}),m=el('input',{id:'m-'+r.id,type:'number',inputMode:'numeric',min:'0',max:'59',step:'1',value:r.minutes,disabled:r.full});
+    const hg=el('div'),mg=el('div');hg.append(labelFor(h.id,'Presenza (ore)'),h);mg.append(labelFor(m.id,'Presenza (minuti)'),m);grid.append(hg,mg);card.append(grid);
+    const pg=el('div',{className:'grid pause-grid'}),pc=el('div'),pd=el('div',{hidden:!r.pause});
+    const ps=el('select',{id:'pause-'+r.id});ps.append(el('option',{value:'no'},'No'),el('option',{value:'si'},'Sì'));ps.value=r.pause?'si':'no';
+    const pm=el('input',{id:'pause-min-'+r.id,type:'number',inputMode:'numeric',min:'1',max:'1438',step:'1',value:r.pauseMinutes,disabled:!r.pause});
+    pc.append(labelFor(ps.id,'Pausa effettuata'),ps);pd.append(labelFor(pm.id,'Durata pausa (minuti)'),pm);pg.append(pc,pd);card.append(pg);
+    const net=el('div',{className:'net'});net.append(el('span',{},'Manodopera effettiva'),el('strong',{id:'work-'+r.id},fmt(rowNet(r))));card.append(net);
+    ps.onchange=()=>{r.pause=ps.value==='si';if(!r.pause){r.pauseMinutes='';pm.value='';}pd.hidden=!r.pause;pm.disabled=!r.pause;refreshTotals();changed();};
+    pm.oninput=()=>{r.pauseMinutes=pm.value;refreshTotals();changed();};
+    box.onchange=()=>{if(!box.checked&&r.full){const dur=elapsed();r.hours=dur>0?String(Math.floor(dur/60)):'';r.minutes=dur>0?String(dur%60):'';}r.full=box.checked;h.disabled=r.full;m.disabled=r.full;h.value=r.hours;m.value=r.minutes;refreshTotals();changed();};
+    h.oninput=()=>{r.hours=h.value;refreshTotals();changed();};m.oninput=()=>{r.minutes=m.value;refreshTotals();changed();};
+    root.append(card);
+  }
+  $('add').replaceChildren(el('option',{value:''},'Seleziona nominativo'));
+  const available=list.filter(t=>!rows.some(r=>r.id===t.ID_Tecnico));
+  for(const t of available)$('add').append(el('option',{value:t.ID_Tecnico},title(t)));
+  $('addBox').hidden=!rosterLoaded||!available.length||rows.length>=limit;
+  $('none').hidden=!rosterLoaded||available.length>0;
+  $('refresh').hidden=!ctx||rosterBusy;
+  refreshTotals();
+}
+function invalidate(){
+  seq++;if(controller){controller.abort();controller=null;}
+  if(timer!==null){clearTimeout(timer);timer=null;}
+  signed='';signedRaw='';send('');
+}
+function storageFailure(){invalidate();ctx=null;list=[];rows=[];rosterLoaded=false;rosterBusy=false;$('start').value='';$('end').value='';render();notice('Comunicazione con il modulo non disponibile.','bad');$('retry').hidden=true;}
+function reset(c){
+  invalidate();ctx=c;list=[];rows=[];rosterLoaded=false;rosterBusy=false;$('start').value='';$('end').value='';$('retry').hidden=true;render();
+  notice(c?'Caricamento tecnici…':'Accedi e seleziona un intervento.');
+  if(c&&ready)loadRoster(false);
+}
+function watch(){try{const next=readCtx();if(!same(ctx,next)){reset(next);return true;}return false;}catch(_){storageFailure();return true;}}
+function current(c,n){return n===seq&&same(c,readCtx());}
+async function request(action,c,n,params={}){
+  const ctrl=new AbortController();controller=ctrl;
+  const time=setTimeout(()=>ctrl.abort(),30000);
+  try{
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.token));
+    if(Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')!==c.scope||!current(c,n))throw Error('Contesto');
+    const resp=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',
+      body:new URLSearchParams({action,token:c.token,provaTecnici:c.proof,...params}),signal:ctrl.signal});
+    if(!resp.ok)throw Error('HTTP');
+    const r=await resp.json();if(!current(c,n))return null;if(!r||!r.ok||r.ambiente!=='TEST'||r.versione!==2)throw Error('Servizio');
+    return r;
+  }finally{clearTimeout(time);if(controller===ctrl)controller=null;}
+}
+async function loadRoster(preserve){
+  if(!ctx||rosterBusy)return;
+  invalidate();const c=ctx,n=seq;rosterBusy=true;rosterLoaded=false;$('fields').hidden=true;$('refresh').hidden=true;$('retry').hidden=true;notice('Caricamento tecnici…');
+  try{
+    const r=await request('tecniciinterventotest',c,n);
+    if(!r||!current(c,n))return;
+    if(r.ID_Intervento!==c.intervento||r.ID_Autorizzazione!==c.proofId||r.ID_Tecnico_Invio!==c.uid||
+       !Number.isSafeInteger(r.max)||r.max<1||r.max>10||!Array.isArray(r.results)||r.results.length>100||
+       r.results.some(t=>!t||typeof t.ID_Tecnico!=='string'||!UID.test(t.ID_Tecnico)||typeof t.Nome!=='string'||!t.Nome.trim()||t.Nome.length>160)||
+       new Set(r.results.map(t=>t.ID_Tecnico)).size!==r.results.length||!r.results.some(t=>t.ID_Tecnico===c.uid))throw Error('Elenco');
+    list=r.results.map(t=>({ID_Tecnico:t.ID_Tecnico,Nome:t.Nome}));limit=r.max;
+    if(!preserve||!rows.length)rows=[newRow(c.uid)];
+    // Non eliminare automaticamente un collega già selezionato ma non più disponibile.
+    rosterLoaded=true;
+    render();changed();
+  }catch(_){if(current(c,n)){rosterLoaded=false;notice('Elenco non disponibile. Verifica accesso e intervento, poi riprova.','bad');$('refresh').hidden=false;}}
+  finally{if(same(c,ctx)){rosterBusy=false;$('refresh').hidden=false;}}
+}
+function changed(){
+  if(!ctx||!rosterLoaded)return;
+  invalidate();$('retry').hidden=true;
+  const d=draft();
+  if(!d){if(rows.some(t=>!list.some(u=>u.ID_Tecnico===t.id))){notice('Verifica i nominativi non più disponibili prima di continuare.','bad');return;}notice(elapsed()>0?'Controlla presenza e pause: la presenza non può superare la durata dell’intervento; ogni pausa deve essere inferiore alla presenza.':'Inserisci ora inizio e fine nella stessa giornata.');return;}
+  notice('Verifica ore e nominativi in corso…');
+  const c=ctx,n=seq,raw=JSON.stringify(d);
+  timer=setTimeout(()=>{timer=null;void verify(c,n,raw);},450);
+}
+async function verify(c,n,raw){
+  try{
+    const r=await request('confermatecniciinterventotest',c,n,{datiTecnici:raw});
+    if(!r||!current(c,n))return;
+    const a=r.dati,d=JSON.parse(raw);
+    if(!a||a.Versione!==2||a.ID_Cliente!==c.id||a.ID_Intervento!==c.intervento||a.ID_Autorizzazione!==c.proofId||
+       a.ID_Tecnico_Invio!==c.uid||a.Ora_Inizio!==d.Ora_Inizio||a.Ora_Fine!==d.Ora_Fine||
+       a.Durata_Minuti!==tickTime(d.Ora_Fine)-tickTime(d.Ora_Inizio)||!Number.isSafeInteger(a.Emessa_Il)||a.Emessa_Il<c.issued||a.Emessa_Il>=c.until||
+       typeof a.Firma!=='string'||!HEX.test(a.Firma)||!Array.isArray(a.Tecnici)||a.Tecnici.length!==d.Tecnici.length||
+       a.Totale_Minuti_Lavoro!==d.Tecnici.reduce((sum,t)=>sum+t.Minuti_Presenza-t.Minuti_Pausa,0)||
+       a.Tecnici.some((t,i)=>!t||t.ID_Tecnico!==d.Tecnici[i].ID_Tecnico||t.Minuti_Presenza!==d.Tecnici[i].Minuti_Presenza||t.Pausa_Effettuata!==d.Tecnici[i].Pausa_Effettuata||t.Minuti_Pausa!==d.Tecnici[i].Minuti_Pausa||t.Minuti_Lavoro!==d.Tecnici[i].Minuti_Presenza-d.Tecnici[i].Minuti_Pausa||t.Nome!==list.find(u=>u.ID_Tecnico===t.ID_Tecnico)?.Nome))
+      throw Error('Attestazione');
+    signed=JSON.stringify(a);signedRaw=raw;send(signed);$('retry').hidden=true;notice('Tecnici e ore verificati.','ok');
+  }catch(_){if(current(c,n)){signed='';signedRaw='';send('');$('retry').hidden=false;notice('Verifica non completata. Riprova o aggiorna l’elenco.','bad');}}
+}
+$('add').onchange=()=>{const id=$('add').value;if(id&&list.some(t=>t.ID_Tecnico===id)&&!rows.some(r=>r.id===id)&&rows.length<limit){rows.push(newRow(id));render();changed();}};
+$('start').oninput=$('end').oninput=()=>{refreshTotals();changed();};
+$('retry').onclick=()=>{if(!watch())changed();};
+$('refresh').onclick=()=>{if(!watch())loadRoster(rosterLoaded||rows.length>0);};
+if(!window.JFCustomWidget){notice('Apri il widget nel rapportino TEST.');return;}
+JFCustomWidget.subscribe('ready',()=>{
+  ready=true;send('',true);watch();
+  window.addEventListener('storage',e=>{if([AUTH,CHOICE,PROOF,null].includes(e.key))watch();});
+  setInterval(watch,500);
+  if(window.ResizeObserver)new ResizeObserver(resize).observe(document.body);
+  window.addEventListener('resize',resize);
+});
+JFCustomWidget.subscribe('submit',()=>{
+  try{
+    watch();const d=draft(),valid=!!d&&!!signed&&signedRaw===JSON.stringify(d)&&same(ctx,readCtx());
+    // V1.0a: anteprima del widget soltanto. L'importatore non archivia ancora
+    // le presenze e le pause individuali; nessun invio deve essere autorizzato.
+    notice(valid?'Anteprima TEST: invio non abilitato fino all’aggiornamento dell’importatore.':'Completa e verifica tecnici e ore. Invio TEST non ancora abilitato.','bad');
+    JFCustomWidget.sendSubmit({valid:false,value:''});
+  }catch(_){storageFailure();JFCustomWidget.sendSubmit({valid:false,value:''});}
+});
+})();
+</script></body></html>
