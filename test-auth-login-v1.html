@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORVED – Accesso tecnico TEST V1.2</title>
+<title>ORVED – Accesso tecnico TEST V1.3</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -8,12 +8,12 @@ body{margin:0;padding:10px;font:14px/1.45 Arial,sans-serif;color:#202b35;backgro
 main{border:1px solid #d5dce1;border-radius:10px;padding:14px;background:#fff}
 h2{font-size:17px;margin:0 0 12px;color:#a52329}
 label{display:block;font-weight:600;margin:8px 0 4px}
-input,button{font:inherit;min-height:44px;border-radius:6px;max-width:100%}
-input{width:100%;border:1px solid #919aa4;padding:9px;font-size:16px;background:white;color:#202b35}
+input,select,button{font:inherit;min-height:44px;border-radius:6px;max-width:100%}
+input,select{width:100%;border:1px solid #919aa4;padding:9px;font-size:16px;background:white;color:#202b35}
 button{border:1px solid #a52329;background:#a52329;color:white;font-weight:600;padding:9px 14px;cursor:pointer}
 button.secondary{color:#283b4b;background:white;border-color:#a6b0ba}
 button:disabled{opacity:.55;cursor:default}
-button:focus-visible,input:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
 .row{display:flex;align-items:end;gap:8px;margin-top:8px;flex-wrap:wrap}
 .row>div{flex:1;min-width:170px}.row button{flex:0 0 auto}
 .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.actions>button{flex:1}
@@ -23,14 +23,16 @@ small{display:block;color:#54606b;margin-top:6px}
 .remember{display:flex;align-items:center;gap:8px;margin-top:12px;font-weight:600;cursor:pointer}
 .remember input{width:20px;height:20px;min-height:20px;flex:none;margin:0}
 #retryRestore{margin-top:8px}
+.device-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.device-tools button{flex:1}.device-tools[hidden]{display:none}
 p{margin:6px 0}strong{font-weight:700}
 .result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
 [hidden]{display:none!important}
 @media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
-</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.2</h2>
+</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.3</h2>
 <div id="login">
-<label for="email">Email autorizzata</label>
-<div class="row"><div><input id="email" type="email" required autocomplete="email" maxlength="254" placeholder="nome@dominio.it"></div><button id="request" type="button">Richiedi codice</button></div>
+<div class="row"><div id="emailLogin"><label for="email">Email autorizzata</label><input id="email" type="email" required autocomplete="email" maxlength="254" placeholder="nome@dominio.it"></div><div id="rosterLogin" hidden><label for="technician">Seleziona il tuo nome</label><select id="technician"><option value="">Scegli un nominativo</option></select></div><button id="request" type="button">Richiedi codice</button></div>
+<small id="rosterHint" hidden></small>
+<div class="device-tools"><button type="button" class="secondary" id="useEmail" hidden>Accedi con email</button><button type="button" class="secondary" id="useNames" hidden>Usa elenco tecnici</button><button type="button" class="secondary" id="forgetLogin" hidden>Dimentica elenco</button></div>
 <label for="code">Codice ricevuto</label>
 <div class="row"><div><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 cifre"></div><button id="enter" type="button">Accedi</button></div>
 <label class="remember" for="remember"><input id="remember" type="checkbox">Mantieni l’accesso per 8 ore</label>
@@ -38,7 +40,7 @@ p{margin:6px 0}strong{font-weight:700}
 <small>Codice monouso, valido 10 minuti.</small>
 <button type="button" class="secondary" id="retryRestore" hidden>Riprova accesso conservato</button>
 </div>
-<div id="account" hidden><strong id="identity"></strong><p id="count"></p><small id="expiry"></small><small id="persistInfo"></small><div class="actions"><button type="button" class="secondary" id="check">Verifica sessione</button><button type="button" id="logout">Esci</button></div></div>
+<div id="account" hidden><strong id="identity"></strong><p id="count"></p><small id="expiry"></small><small id="persistInfo"></small><div class="actions"><button type="button" class="secondary" id="check">Verifica sessione</button><button type="button" id="logout">Esci</button></div><div class="device-tools"><button type="button" class="secondary" id="enableRoster" hidden>Abilita elenco tecnici (30 giorni)</button><button type="button" class="secondary" id="forgetAccount" hidden>Dimentica elenco</button></div><small id="deviceInfo" hidden></small></div>
 <p id="status" class="notice" role="status" aria-live="polite">Accesso non effettuato.</p>
 </main><script>
 (function(){
@@ -46,6 +48,8 @@ p{margin:6px 0}strong{font-weight:700}
 
 const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
 const KEY='ORVED_AUTH_BRIDGE_TEST_V1';
+const DEVICE=KEY+':roster:v1',DEVICE_MS=30*24*60*60*1000;
+const hex=t=>typeof t==='string'&&/^[a-f0-9]{64}$/.test(t);
 const SAVED=KEY+':remember:v1'; // Solo TEST, mai OTP/email/cliente/dati del rapportino.
 const DRAFT_KEYS=['ORVED_CLIENT_SELECTION_TEST_V1','orved_rapportino_protetto_test_v1','orved_rapportino_protetto_test_v1:sync','ORVED_RAPPORTINO_AUTH_TEST_V1'];
 const MAX_MS=8*60*60*1000;
@@ -138,16 +142,124 @@ function initWidget(){
 }
 
 
-let busy=false,storageOK=false,seen='';
-const controls=['email','code','request','enter','check','logout','retryRestore'].map($);
-function setBusy(next){busy=next;controls.forEach(e=>e.disabled=next||!storageOK);$('remember').disabled=next||!storageOK||!persistentOK;}
+let busy=false,storageOK=false,seen='',mode='email',loadedDevice='',pendingRoster=false;
+let choices=new Set();
+function deviceDecode(raw){
+  try{const d=JSON.parse(raw);return d&&hex(d.token)&&Number.isSafeInteger(d.until)&&d.until>Date.now()&&d.until<=Date.now()+DEVICE_MS?{token:d.token,until:d.until}:null;}catch(_){return null;}
+}
+function readDevice(){
+  if(!persistentOK)return null;
+  try{const raw=localStorage.getItem(DEVICE),d=deviceDecode(raw);if(raw&&!d)localStorage.removeItem(DEVICE);return d;}catch(_){persistentUnavailable();return null;}
+}
+function clearDevice(token){
+  if(!persistentOK)return false;
+  try{const raw=localStorage.getItem(DEVICE),d=deviceDecode(raw);if(raw&&(!d||d.token===token)){localStorage.removeItem(DEVICE);if(localStorage.getItem(DEVICE)===raw)throw Error('Rimozione non confermata');}return true;}catch(_){persistentUnavailable();return false;}
+}
+function saveDevice(d){
+  if(!persistentOK)return false;
+  try{const raw=JSON.stringify(d);localStorage.setItem(DEVICE,raw);return localStorage.getItem(DEVICE)===raw;}catch(_){persistentUnavailable();return false;}
+}
+function deviceUI(){
+  const d=readDevice(),login=!$('login').hidden;
+  $('enableRoster').hidden=login||!persistentOK||!!d;
+  $('forgetAccount').hidden=login||!d;
+  $('forgetLogin').hidden=!login||!d;
+  $('useEmail').hidden=!login||mode!=='list';
+  $('useNames').hidden=!login||mode==='list'||!d;
+  $('deviceInfo').hidden=login;
+  $('deviceInfo').textContent=d?'Elenco abilitato fino al '+new Date(d.until).toLocaleDateString('it-IT',{timeZone:'Europe/Rome'})+'. Il codice di accesso resta obbligatorio.':persistentOK?'Sul tuo dispositivo personale o autorizzato puoi abilitare la scelta del nome. Non mantiene la sessione.':'Il browser non consente di conservare l’elenco.';
+}
+function resetRoster(hint=''){
+  mode='email';loadedDevice='';choices.clear();
+  $('technician').replaceChildren();$('technician').value='';
+  $('emailLogin').hidden=false;$('rosterLogin').hidden=true;$('rosterHint').hidden=!hint;$('rosterHint').textContent=hint;
+  $('code').value='';deviceUI();resize();
+}
+function scheduleRoster(){pendingRoster=true;Promise.resolve().then(kickRoster);}
+function kickRoster(){if(!pendingRoster||busy||!storageOK||$('login').hidden)return;pendingRoster=false;void loadRoster();}
+async function loadRoster(){
+  if(busy||!storageOK||$('login').hidden)return;
+  const d=readDevice();if(!d){resetRoster();return;}
+  setBusy(true);resetRoster('Caricamento elenco tecnici…');
+  try{
+    const r=await call('elencotecniciaccesso',{dispositivo:d.token});
+    const currentDevice=readDevice();
+    if($('login').hidden||!sameSession(d,currentDevice)){resetRoster();return;}
+    if(!r.ok){
+      if(r.stato==='dispositivo_non_autorizzato'){clearDevice(d.token);resetRoster('Elenco non più abilitato. Accedi con email.');}
+      else resetRoster('Elenco non disponibile. Puoi accedere con email.');
+      return;
+    }
+    if(r.ambiente!=='TEST'||r.scadenzaDispositivo!==d.until||!Array.isArray(r.results)||r.results.length>100||
+      r.results.some(x=>!x||!hex(x.scelta)||typeof x.nome!=='string'||!x.nome.trim()||x.nome.length>160)||
+      new Set(r.results.map(x=>x.scelta)).size!==r.results.length)throw Error('Elenco non valido');
+    if(!r.results.length){resetRoster('Nessun nominativo selezionabile. Accedi con email.');return;}
+    const option=(value,name)=>{const o=document.createElement('option');o.value=value;o.textContent=name;return o;};
+    $('technician').replaceChildren(option('','Scegli un nominativo'),...r.results.map(x=>option(x.scelta,x.nome)));
+    $('technician').value='';choices=new Set(r.results.map(x=>x.scelta));loadedDevice=d.token;mode='list';
+    $('email').value='';$('emailLogin').hidden=true;$('rosterLogin').hidden=false;
+    const hint=r.omonimiEsclusi?'Se il tuo nome non compare, accedi con email.':'Il codice viene inviato all’indirizzo associato al nominativo.';
+    $('rosterHint').textContent=hint;$('rosterHint').hidden=false;deviceUI();resize();
+  }catch(_){resetRoster('Elenco temporaneamente non disponibile. Puoi accedere con email o riprovare.');}
+  finally{setBusy(false);}
+}
+function credential(){
+  if(mode==='list'){
+    const d=readDevice(),choice=$('technician').value;
+    if(!d||d.token!==loadedDevice){resetRoster('Elenco non più abilitato. Accedi con email.');return null;}
+    return choices.has(choice)?{dispositivo:d.token,scelta:choice}:null;
+  }
+  return validEmail()?{email:$('email').value.trim()}:null;
+}
+function rosterRejected(r,p){
+  if(!p.dispositivo)return false;
+  if(r.stato==='dispositivo_non_autorizzato'){clearDevice(p.dispositivo);resetRoster('Elenco non più abilitato. Accedi con email.');status('Accedi con email per abilitare nuovamente l’elenco.','bad');return true;}
+  if(r.stato==='scelta_non_disponibile'){resetRoster('Nominativo non più disponibile.');status('Aggiorna l’elenco o accedi con email.','bad');return true;}
+  return false;
+}
+$('useEmail').onclick=()=>{if(!busy){pendingRoster=false;resetRoster();status('Accedi con il tuo indirizzo email.');}};
+$('useNames').onclick=()=>{if(!busy)loadRoster();};
+$('technician').onchange=()=>{$('code').value='';status('Richiedi un codice per il nominativo selezionato.');};
+$('enableRoster').onclick=async()=>{
+  if(busy||!storageOK||!persistentOK||!$('login').hidden)return;
+  let s;try{s=current();}catch(_){storageFailure();return;}
+  if(!s||readDevice())return;
+  setBusy(true);status('Abilitazione elenco in corso…');
+  try{
+    const r=await call('abilitaelencotecnici',{token:s.token});
+    if(!r.ok){status(r.messaggio||'Abilitazione non confermata.','bad');return;}
+    const d={token:r.dispositivo,until:r.scadenzaDispositivo};
+    if(r.ambiente!=='TEST'||!deviceDecode(JSON.stringify(d)))throw Error('Abilitazione non valida');
+    if(!sameSession(s,current())||readDevice()||!saveDevice(d)){
+      // Se il contesto è cambiato mentre il server risponde, non conservare il ticket.
+      clearDevice(d.token);
+      try{await call('dimenticaelencotecnici',{dispositivo:d.token});}catch(_){}
+      status('Abilitazione non conservata. Riprova dalla sessione valida.','bad');return;
+    }
+    status('Elenco abilitato per 30 giorni. Al prossimo accesso potrai scegliere il tuo nome.','ok');
+  }catch(_){status('Abilitazione non confermata. Riprova più tardi.','bad');}
+  finally{deviceUI();setBusy(false);}
+};
+async function forgetRoster(){
+  if(busy||!storageOK)return;
+  const d=readDevice();if(!d){resetRoster();return;}
+  setBusy(true);pendingRoster=false;const removed=clearDevice(d.token);resetRoster();
+  try{
+    const r=await call('dimenticaelencotecnici',{dispositivo:d.token});
+    status(r.ok&&removed?'Elenco dimenticato su questo dispositivo.':r.ok?'Elenco revocato sul server. Rimozione locale non confermata.':'Revoca sul server non confermata.',''+(r.ok&&removed?'ok':'bad'));
+  }catch(_){status(removed?'Elenco rimosso dal browser; revoca sul server non confermata.':'Revoca e rimozione non confermate.','bad');}
+  finally{deviceUI();setBusy(false);}
+}
+$('forgetLogin').onclick=forgetRoster;$('forgetAccount').onclick=forgetRoster;
+const controls=['email','technician','code','request','enter','check','logout','retryRestore','enableRoster','forgetLogin','forgetAccount','useNames','useEmail'].map($);
+function setBusy(next){busy=next;controls.forEach(e=>e.disabled=next||!storageOK);$('remember').disabled=next||!storageOK||!persistentOK;$('enableRoster').disabled=next||!storageOK||!persistentOK;if(!next)Promise.resolve().then(kickRoster);}
 function showLogin(message='Accesso non effettuato.',kind='',retry=false){
   $('retryRestore').hidden=!retry;
-  $('login').hidden=false;$('account').hidden=true;$('identity').textContent='';$('count').textContent='';$('expiry').textContent='';$('code').value='';status(message,kind);
+  $('login').hidden=false;$('account').hidden=true;$('identity').textContent='';$('count').textContent='';$('expiry').textContent='';resetRoster();status(message,kind);scheduleRoster();
 }
 function showAccount(r,notice=''){
   $('retryRestore').hidden=true;
-  $('code').value='';$('login').hidden=true;$('account').hidden=false;
+  $('code').value='';$('email').value='';$('login').hidden=true;$('account').hidden=false;pendingRoster=false;resetRoster();deviceUI();
   $('identity').textContent=String(r.nome||'Tecnico')+' — '+String(r.ruolo||'');
   $('count').textContent='Accessi effettuati: '+r.accessi+(r.max===null?' (senza limite)':' / '+r.max);
   $('expiry').textContent='Sessione valida fino al '+new Date(r.scadenzaSessione).toLocaleString('it-IT',{timeZone:'Europe/Rome'});
@@ -194,10 +306,11 @@ async function refresh(){
 }
 $('request').onclick=async()=>{
  if(busy||!storageOK)return;
- if(!validEmail()){status('Inserisci un indirizzo email valido.','bad');return;}
+ const p=credential();if(!p){status(mode==='list'?'Seleziona il tuo nome.':'Inserisci un indirizzo email valido.','bad');return;}
  setBusy(true);status('Richiesta in corso…');
  try{
-   const r=await call('richiedicodice',{email:$('email').value.trim()});
+   const r=await call(p.dispositivo?'richiedicodicetecnico':'richiedicodice',p);
+   if(rosterRejected(r,p))return;
    if(r.stato==='success'&&r.ok){status(r.messaggio||'Richiesta di invio accettata. Controlla la posta.','ok');}
    else if(r.stato==='error'&&!r.ok){status(r.messaggio||'Codice non inviato. Verifica l’abilitazione del tuo account.','bad');}
    else if(r.ok){status('Richiesta ricevuta. Il codice viene inviato solo agli account autorizzati. Se non arriva entro un minuto, verifica la posta indesiderata e contatta l’ufficio tecnico.');}
@@ -208,10 +321,11 @@ $('request').onclick=async()=>{
 };
 $('enter').onclick=async()=>{
  if(busy||!storageOK)return;
- if(!validEmail()||!(/^\d{6}$/).test($('code').value.trim())){status('Inserisci un indirizzo email valido e le sei cifre del codice.','bad');return;}
+ const p=credential();if(!p||!(/^\d{6}$/).test($('code').value.trim())){status(mode==='list'?'Seleziona il tuo nome e inserisci le sei cifre del codice.':'Inserisci un indirizzo email valido e le sei cifre del codice.','bad');return;}
  setBusy(true);status('Verifica in corso…');
  try{
-  const r=await call('verificacodice',{email:$('email').value.trim(),code:$('code').value.trim()});
+  const r=await call(p.dispositivo?'verificacodicetecnico':'verificacodice',{...p,code:$('code').value.trim()});
+  if(rosterRejected(r,p))return;
   if(!r.ok){status('Accesso non autorizzato. Controlla il codice e la sua validità.','bad');return;}
   const s={token:r.token,until:r.scadenzaSessione};
   if(!validToken(s.token)||!validExpiry(r,s.until))throw Error('Sessione non valida');
@@ -246,6 +360,7 @@ function watch(){
  if(busy||!storageOK)return;
  try{
   const s=current(),token=s?s.token:'';
+  if(!$('login').hidden&&mode==='list'){const d=readDevice();if(!d||d.token!==loadedDevice){resetRoster('Elenco non più abilitato.');scheduleRoster();}}
   if(bound&&persistentOK){
     const remembered=readSaved();
     if(token===bound&&!sameSession(s,remembered)){
@@ -263,11 +378,9 @@ try{
   testStorage();storageOK=true;
   persistentOK=testPersistent();if(!persistentOK)persistentUnavailable();
   setBusy(false);if(current())refresh();else restore();
-  window.addEventListener('storage',e=>{if(e.key===KEY||e.key===SAVED||e.key===null)watch();});
+  window.addEventListener('storage',e=>{if(e.key===KEY||e.key===SAVED||e.key===null)watch();if(e.key===DEVICE||e.key===null){if(!$('login').hidden){resetRoster();scheduleRoster();}else deviceUI();}});
   setInterval(watch,1000);
 }catch(_){storageFailure();}
 
 })();
 </script></body></html>
-
-<!-- TEST V1.2: nuova richiesta di pubblicazione GitHub Pages dopo il disservizio Actions del 30/12/2026. Nessuna modifica funzionale. -->
