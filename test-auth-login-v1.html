@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORVED – Accesso tecnico TEST V1.3</title>
+<title>ORVED – Accesso tecnico TEST V1.3a</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -28,7 +28,7 @@ p{margin:6px 0}strong{font-weight:700}
 .result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
 [hidden]{display:none!important}
 @media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
-</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.3</h2>
+</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.3a</h2>
 <div id="login">
 <div class="row"><div id="emailLogin"><label for="email">Email autorizzata</label><input id="email" type="email" required autocomplete="email" maxlength="254" placeholder="nome@dominio.it"></div><div id="rosterLogin" hidden><label for="technician">Seleziona il tuo nome</label><select id="technician"><option value="">Scegli un nominativo</option></select></div><button id="request" type="button">Richiedi codice</button></div>
 <small id="rosterHint" hidden></small>
@@ -121,16 +121,55 @@ function clearIfCurrent(token){
 }
 function sameSession(a,b){return !!a&&!!b&&a.token===b.token&&a.until===b.until;}
 function validExpiry(r,until){return Number.isSafeInteger(r.scadenzaSessione)&&r.scadenzaSessione===until&&until>Date.now()&&until<=Date.now()+MAX_MS;}
+// Diagnostica TEST: solo codici di esito e secondi di scostamento.
+// Mai mostrare URL, payload, OTP, token, corpo della risposta o eccezioni originali.
+function authDiagnostic(code,seconds=null){
+  const e=Error('Diagnostica accesso TEST');e.authCode=code;e.authSeconds=seconds;return e;
+}
+function authDiagnosticText(e){
+  const code=e&&e.authCode;
+  const messages={
+    R1:'[R1] Connessione al servizio interrotta o risposta non raggiungibile.',
+    R2:'[R2] Tempo di attesa della risposta superato (30 secondi).',
+    R3:'[R3] Risposta HTTP non riuscita.',
+    R4:'[R4] Risposta del servizio non interpretabile come JSON.',
+    R5:'[R5] Risposta JSON senza esito valido.',
+    S1:'[S1] Codice accettato, ma formato del token di sessione non conforme.',
+    S2:'[S2] Codice accettato, ma scadenza della sessione assente o non numerica.',
+    S3:'[S3] Codice accettato, ma scadenza della sessione già raggiunta secondo questo dispositivo.',
+    S4:'[S4] Codice accettato, ma scadenza oltre le 8 ore consentite secondo questo dispositivo.',
+    S5:'[S5] Codice accettato, ma controllo della scadenza non confermato.',
+    I1:'[I1] Accesso non completato durante l’attivazione dell’interfaccia.'
+  };
+  if(!Object.hasOwn(messages,code))return messages.I1;
+  const extra=code==='S4'&&Number.isSafeInteger(e.authSeconds)&&e.authSeconds>=1
+    ?' Scostamento: '+e.authSeconds+' s.':'';
+  return messages[code]+extra;
+}
 async function call(action,params={}){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),30000);
   try{
-    const response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',body:new URLSearchParams({action,...params}),signal:controller.signal});
-    if(!response.ok)throw Error('HTTP');
-    const data=await response.json();
-    if(!data||typeof data.ok!=='boolean')throw Error('Risposta non valida');
+    let response,data;
+    try{response=await fetch(API,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',body:new URLSearchParams({action,...params}),signal:controller.signal});}
+    catch(_){throw authDiagnostic(controller.signal.aborted?'R2':'R1');}
+    if(!response.ok)throw authDiagnostic('R3');
+    try{data=await response.json();}
+    catch(_){throw authDiagnostic(controller.signal.aborted?'R2':'R4');}
+    if(!data||typeof data.ok!=='boolean')throw authDiagnostic('R5');
     return data;
   }finally{clearTimeout(timer);}
+}
+function checkNewSessionDiagnostic(r,s){
+  if(!validToken(s.token))throw authDiagnostic('S1');
+  // Stessa regola di validità della versione precedente, senza tolleranze aggiunte.
+  if(!validExpiry(r,s.until)){
+    if(!Number.isSafeInteger(s.until))throw authDiagnostic('S2');
+    const now=Date.now();
+    if(s.until<=now)throw authDiagnostic('S3');
+    if(s.until>now+MAX_MS)throw authDiagnostic('S4',Math.ceil((s.until-now-MAX_MS)/1000));
+    throw authDiagnostic('S5');
+  }
 }
 function initWidget(){
   if(window.JFCustomWidget){
@@ -316,7 +355,7 @@ $('request').onclick=async()=>{
    else if(r.ok){status('Richiesta ricevuta. Il codice viene inviato solo agli account autorizzati. Se non arriva entro un minuto, verifica la posta indesiderata e contatta l’ufficio tecnico.');}
    else {status('Richiesta non completata. Riprova più tardi.','bad');}
  }
- catch(_){status('Comunicazione con il servizio non riuscita. Riprova.','bad');}
+ catch(e){status(authDiagnosticText(e)+' Riprova solo dopo aver verificato il problema.','bad');}
  finally{setBusy(false);}
 };
 $('enter').onclick=async()=>{
@@ -328,14 +367,14 @@ $('enter').onclick=async()=>{
   if(rosterRejected(r,p))return;
   if(!r.ok){status('Accesso non autorizzato. Controlla il codice e la sua validità.','bad');return;}
   const s={token:r.token,until:r.scadenzaSessione};
-  if(!validToken(s.token)||!validExpiry(r,s.until))throw Error('Sessione non valida');
+  checkNewSessionDiagnostic(r,s);
   const want=$('remember').checked;
   try{activateSession(s,true);}
   catch(_){try{await call('esci',{token:s.token});}catch(_){}storageFailure();return;}
   const removed=discardSaved();bound='';
   if(want&&saveRemembered(s))bound=s.token;
   showAccount(r,(want&&!bound)||(!removed&&persistentOK)?'Accesso autorizzato nella scheda, ma conservazione non confermata.':'');
- }catch(_){status('Comunicazione con il servizio non riuscita. Verifica prima di richiedere un altro codice.','bad');}
+ }catch(e){status(authDiagnosticText(e)+' Non richiedere altri codici prima della verifica.','bad');}
  finally{$('code').value='';setBusy(false);}
 };
 $('check').onclick=refresh;
