@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORVED — Attività generiche TEST V1.1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:8px;font:15px/1.45 Arial,sans-serif;color:#202b35;background:transparent}
+main{max-width:900px;margin:auto;border:1px solid #d5dce1;border-radius:12px;background:white;overflow:hidden}
+header{background:#365b66;color:white;padding:13px 15px}h2{font-size:20px;margin:0}header small{color:#e2ebf0}
+section{padding:12px 14px}h3,h4{margin:0;font-size:17px}p{margin:6px 0}
+label{display:block;font-weight:600;margin-bottom:4px}input,select,textarea,button{font:inherit;border-radius:7px;max-width:100%;min-height:44px}
+input,select,textarea{width:100%;border:1px solid #98a2aa;padding:8px 10px;background:white;color:#202b35;font-size:16px}
+textarea{min-height:80px;resize:vertical}button{border:1px solid #b9c1c6;color:#253746;background:white;padding:8px 12px;font-weight:700;cursor:pointer}
+button.primary{color:white;border-color:#a32128;background:#a32128}button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #356c9d;outline-offset:2px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cards{display:grid;gap:12px}.activity{border:1px solid #d5dce1;border-radius:9px;padding:12px;background:#f8fafb}
+.fields{display:grid;gap:10px;margin-top:12px}.materials{border-top:1px solid #d5dce1;margin-top:13px;padding-top:12px}
+.material-list{display:grid;gap:8px;margin:8px 0}.material{background:white;border:1px solid #d5dce1;border-radius:8px;padding:10px}
+.material strong{overflow-wrap:anywhere}.code{color:#9e242b;font-size:13px;font-weight:700;margin:4px 0 8px}
+.small{color:#55646e;font-size:13px}.toolbar{margin-top:10px}.panel{margin-top:9px;background:white;border:1px solid #d5dce1;border-radius:8px;padding:10px}
+.results{max-height:300px;overflow:auto;display:grid;gap:6px;margin:8px 0}
+.result{text-align:left;display:flex;justify-content:space-between;gap:8px;align-items:center;width:100%;min-height:56px}.result span:first-child{min-width:0;overflow-wrap:anywhere}
+.result small{display:block;color:#55646e;font-weight:400}.result b{white-space:nowrap}
+.notice{padding:10px 12px;border-radius:7px;background:#eff3f5;color:#394a55;margin:10px 0 0}.notice.ok{color:#245b37;background:#e8f3eb}.notice.bad{color:#902026;background:#fff0ef}
+.error{font-size:13px;color:#902026;margin:5px 0 0}.invalid{border-color:#a32128;background:#fff7f6}
+[hidden]{display:none!important}.full{width:100%}
+@media(max-width:480px){body{padding:4px}section{padding:10px}.activity{padding:10px}.grid{grid-template-columns:1fr}.row{align-items:flex-start}}
+</style>
+</head>
+<body>
+<main>
+<header><h2>Attività generiche</h2><small>TEST V1.1 · Sola anteprima (invio non abilitato)</small></header>
+<section>
+<p class="small">Per lavori non riferiti a uno specifico macchinario. Catalogo magazzino TEST in sola lettura.</p>
+<p id="catalog-status" role="status" aria-live="polite" class="notice">Accedi e seleziona un intervento.</p>
+<button type="button" class="toolbar" id="refresh-catalog" hidden>Aggiorna catalogo</button>
+<div id="fields" hidden>
+<div id="activities" class="cards"></div>
+<div class="toolbar"><button id="add-activity" class="primary full" type="button">+ Aggiungi attività</button></div>
+<p id="status" role="status" aria-live="polite" class="notice">Nessuna attività generica inserita.</p>
+</div>
+</section>
+</main>
+<script>
+(() => {
+"use strict";
+const TYPES=["Installazione impianti","Montaggio e smontaggio","Spostamento macchinari e arredi","Consegna materiali","Ritiro materiali","Sopralluogo","Manutenzione generica","Altra attività"];
+const USES=["Utilizzato","Consegnato","Spostato","Ritirato"];
+const UNITS=["pezzi","metri","litri","kg","confezioni","cartucce"];
+const API="https://script.google.com/macros/s/AKfycbxbhtVD0Bi8uHI7C4eoRO7CmANSpZGn37SRqEoikje8ChO-fbZfEo7KVZ45p4NM6vAi/exec";
+const AUTH='ORVED_AUTH_BRIDGE_TEST_V1',CHOICE='ORVED_CLIENT_SELECTION_TEST_V1',PROOF='ORVED_RAPPORTINO_AUTH_TEST_V1';
+const UID=/^[A-Za-z0-9_-]{1,80}$/,HEX=/^[a-f0-9]{64}$/,MAX_MS=8*3600000;
+let CATALOG=[],ctx=null,loaded=false,busy=false,controller=null,requestSeq=0;
+const LIMIT=10, MAX_MATERIALS=20;
+const $=id=>document.getElementById(id);
+let activities=[], seq=0, ready=false, lastHeight=-1;
+const el=(tag,props={},content="")=>{const n=document.createElement(tag);Object.assign(n,props);if(content)n.textContent=content;return n};
+const button=(caption,fn,cls="")=>{const n=el("button",{type:"button",className:cls},caption);n.addEventListener("click",fn);return n};
+function field(label,control){const wrap=el("div");const l=el("label",{},label);l.htmlFor=control.id;wrap.append(l,control);return wrap}
+function select(id,options,value,placeholder){const n=el("select",{id});if(placeholder)n.append(el("option",{value:""},placeholder));for(const v of options)n.append(el("option",{value:v},v));n.value=value;return n}
+function normal(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ")}
+function validToken(t){return typeof t==='string'&&/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(t);}
+function readCtx(){
+  const ar=sessionStorage.getItem(AUTH),cr=sessionStorage.getItem(CHOICE),pr=sessionStorage.getItem(PROOF);
+  if(!ar||!cr||!pr)return null;
+  let a,c,p;try{a=JSON.parse(ar);c=JSON.parse(cr);p=JSON.parse(pr);}catch(_){return null;}
+  if(!a||!validToken(a.token)||!Number.isSafeInteger(a.until)||a.until<=Date.now()||a.until>Date.now()+MAX_MS||
+     !c||typeof c.id!=='string'||!/^[1-9]\d{0,8}$/.test(c.id)||!HEX.test(c.scope||'')||!/^[a-f0-9]{24}$/.test(c.nonce||'')||
+     !p||p.version!==1||p.id!==c.id||p.scope!==c.scope||p.nonce!==c.nonce||
+     !/^ORV-TEST-\d{4}-\d{4,9}$/.test(p.intervento||'')||p.expires!==a.until||typeof p.proof!=='string'||p.proof.length>400)return null;
+  const z=p.proof.split('.');
+  if(z.length!==8||z[0]!=='ORVR1'||z[1]!==c.id||z[2]!==p.intervento||!UID.test(z[3])||
+     !/^\d{13}$/.test(z[4])||z[5]!==String(a.until)||!HEX.test(z[6])||!HEX.test(z[7]))return null;
+  return {ar,cr,pr,token:a.token,scope:c.scope,id:c.id,intervento:p.intervento,proof:p.proof,uid:z[3],proofId:z[6],issued:Number(z[4]),until:a.until};
+}
+function same(a,b){return a===null&&b===null||!!a&&!!b&&a.ar===b.ar&&a.cr===b.cr&&a.pr===b.pr;}
+function catalogNotice(message,kind=""){
+  const n=$("catalog-status");n.textContent=message;n.className="notice"+(kind?" "+kind:"");requestAnimationFrame(resize);
+}
+function catalogKey(s){return String(s??"").trim().toUpperCase()}
+function textValid(s,max){return typeof s==="string"&&s.trim()===s&&s.length>0&&s.length<=max&&!/[\x00-\x1f\x7f]/.test(s)}
+function validCatalog(r,c){
+  if(!r||r.ok!==true||r.ambiente!=="TEST"||r.versione!=="1.1"||
+     r.ID_Intervento!==c.intervento||r.ID_Autorizzazione!==c.proofId||r.ID_Tecnico_Invio!==c.uid||
+     !Array.isArray(r.results)||r.results.length>5000)return false;
+  const ids=new Set(),codes=new Set();
+  for(const x of r.results){
+    if(!x||Object.keys(x).sort().join(",")!=="brand,code,description,idRicambio,unit"||
+       !textValid(x.idRicambio,120)||!textValid(x.code,120)||!textValid(x.brand,120)||
+       !textValid(x.description,400)||!textValid(x.unit,60)||ids.has(catalogKey(x.idRicambio))||codes.has(catalogKey(x.code)))return false;
+    ids.add(catalogKey(x.idRicambio));codes.add(catalogKey(x.code));
+  }
+  return true;
+}
+function current(c,n){try{return n===requestSeq&&same(c,ctx)&&same(c,readCtx())}catch(_){return false}}
+function reset(c){
+  requestSeq++;if(controller)controller.abort();controller=null;ctx=c;loaded=false;busy=false;
+  CATALOG=[];activities=[];$("fields").hidden=true;$("refresh-catalog").hidden=!c;
+  render();catalogNotice(c?"Caricamento catalogo…":"Accedi e seleziona un intervento.");
+  if(c&&ready)loadCatalog();
+}
+function watch(){
+  try{const c=readCtx();if(!same(ctx,c))reset(c)}
+  catch(_){reset(null);catalogNotice("Comunicazione con il modulo non disponibile.","bad")}
+}
+async function loadCatalog(){
+  if(!ready||!ctx||busy)return;
+  const c=ctx,n=++requestSeq,ctrl=new AbortController();controller=ctrl;busy=true;loaded=false;
+  $("fields").hidden=true;$("refresh-catalog").disabled=true;
+  catalogNotice("Caricamento catalogo…");
+  const timer=setTimeout(()=>ctrl.abort(),30000);
+  try{
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(c.token));
+    if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")!==c.scope||!current(c,n))throw Error("Contesto");
+    const resp=await fetch(API,{method:"POST",credentials:"omit",cache:"no-store",redirect:"follow",
+      body:new URLSearchParams({action:"catalogomaterialitest",token:c.token,Prova_Rapportino:c.proof}),signal:ctrl.signal});
+    if(!resp.ok)throw Error("HTTP");
+    const r=await resp.json();if(!current(c,n))return;if(!validCatalog(r,c))throw Error("Catalogo");
+    CATALOG=r.results.map(m=>({...m}));
+    loaded=true;$("fields").hidden=false;
+    catalogNotice(CATALOG.length+" articoli attivi · Tutti i produttori (sola lettura).","ok");render();
+  }catch(_){if(current(c,n)){CATALOG=[];loaded=false;catalogNotice("Catalogo non disponibile. Verifica accesso e intervento, poi riprova.","bad")}}
+  finally{clearTimeout(timer);if(current(c,n)){busy=false;controller=null;$("refresh-catalog").disabled=false;$("refresh-catalog").hidden=false}}
+}
+function defaultUse(type){return ({"Consegna materiali":"Consegnato","Spostamento macchinari e arredi":"Spostato","Ritiro materiali":"Ritirato"})[type]||"Utilizzato"}
+function quantityValid(m){const q=String(m.quantity).trim();const fractional=/^(metri|metro|m|litri|litro|l|lt|kg|chilogrammi|chilogrammo|g|grammi|cm|mm|mq|m²|m2|m³|m3)$/i.test(m.unit);return /^\d{1,5}([.,]\d{1,3})?$/.test(q)&&Number(q.replace(",","."))>0&&(fractional||Number.isInteger(Number(q.replace(",","."))))}
+function materialKey(m){return m.idRicambio?"i:"+catalogKey(m.idRicambio):m.code?"c:"+normal(m.brand)+"|"+normal(m.code):"d:"+normal(m.brand)+"|"+normal(m.description)+"|"+normal(m.unit)}
+function activeMaterial(m){return m.manual?(!m.brand||!m.code||!CATALOG.some(x=>catalogKey(x.code)===catalogKey(m.code)&&catalogKey(x.brand)===catalogKey(m.brand))):CATALOG.some(x=>x.idRicambio===m.idRicambio&&x.code===m.code&&x.brand===m.brand&&x.description===m.description&&x.unit===m.unit)}
+
+function validation(a){return TYPES.includes(a.type)&&a.description.trim().length>0&&a.materials.every(m=>m.description.trim()&&textValid(m.unit,60)&&USES.includes(m.use)&&quantityValid(m)&&activeMaterial(m))&&new Set(a.materials.map(materialKey)).size===a.materials.length}
+function resize(){if(!ready||!window.JFCustomWidget)return;const h=Math.ceil(document.body.getBoundingClientRect().height)+8;if(h!==lastHeight){lastHeight=h;window.JFCustomWidget.requestFrameResize({height:h})}}
+function update(){
+let count=activities.reduce((n,a)=>n+a.materials.length,0),valid=loaded&&activities.every(validation);
+$("status").textContent=activities.length?(valid?"Anteprima verificata · ":"Completa i campi evidenziati · ")+activities.length+" "+"attività"+", "+count+" "+(count===1?"riga materiale":"righe materiali")+".":"Nessuna attività generica inserita.";
+$("status").className="notice"+(activities.length?(valid?" ok":" bad"):"");
+$("add-activity").disabled=!loaded||activities.length>=LIMIT;
+requestAnimationFrame(resize);
+}
+function removeActivity(a){activities=activities.filter(x=>x!==a);render()}
+function addMaterial(a,m){if(!loaded||a.materials.length>=MAX_MATERIALS||a.materials.some(x=>materialKey(x)===materialKey(m)))return false;a.materials.push({...m,id:++seq,quantity:"1",use:defaultUse(a.type)});a.panel="";render();return true}
+function renderMaterial(a,m){
+const n=el("div",{className:"material"}),head=el("div",{className:"row"});
+head.append(el("strong",{},(m.brand||"Produttore non indicato")+" — "+m.description),button("Rimuovi",()=>{a.materials=a.materials.filter(x=>x!==m);render()}));n.append(head);
+n.append(el("p",{className:"code"},(m.code||"Codice non indicato")+" · "+m.unit+(m.manual?" · Da valutare":"")));
+const grid=el("div",{className:"grid"}),q=el("input",{id:"quantity-"+m.id,type:"text",inputMode:"decimal",value:m.quantity,maxLength:9,autocomplete:"off"});
+const use=select("use-"+m.id,USES,m.use);
+const err=el("p",{className:"error"},"Inserisci una quantità positiva compatibile con l'unità di misura.");
+const validate=()=>{const ok=quantityValid(m);q.classList.toggle("invalid",!ok);q.setAttribute("aria-invalid",String(!ok));err.hidden=ok;update()};
+q.addEventListener("input",()=>{m.quantity=q.value;validate()});use.addEventListener("change",()=>{m.use=use.value;update()});
+grid.append(field("Quantità ("+m.unit+")",q),field("Impiego del materiale",use));
+n.append(grid,err);if(!activeMaterial(m))n.append(el("p",{className:"error"},"Articolo modificato o non più disponibile. Rimuovi e seleziona nuovamente."));validate();return n;
+}
+function searchPanel(a){
+const p=el("div",{className:"panel"}),search=el("input",{id:"search-"+a.id,type:"search",placeholder:"Produttore, codice o descrizione",value:a.query||"",autocomplete:"off"}),results=el("div",{className:"results"}),info=el("p",{className:"small"});
+const brands=[...new Set(CATALOG.map(m=>m.brand))].sort((a,b)=>a.localeCompare(b,"it"));
+const brand=select("brand-"+a.id,brands,brands.includes(a.brand)?a.brand:"","Tutti i produttori");
+const refresh=()=>{a.query=search.value;a.brand=brand.value;const words=normal(search.value).split(" ").filter(Boolean), matches=CATALOG.filter(m=>(!a.brand||m.brand===a.brand)&&words.every(w=>normal(m.brand+" "+m.code+" "+m.description).includes(w))), available=matches.filter(m=>!a.materials.some(x=>materialKey(x)===materialKey(m)));
+results.replaceChildren();info.textContent=matches.length===0?"Nessun materiale trovato.":available.length===0?"I materiali trovati sono già presenti in questa attività.":"Mostrati "+Math.min(8,available.length)+" di "+available.length+" materiali disponibili.";
+for(const m of available.slice(0,8)){const r=button("",()=>addMaterial(a,m),"result"),t=el("span");t.append(el("strong",{},m.brand+" — "+m.description),el("small",{},m.code+" · "+m.unit));r.append(t,el("b",{},"+ Aggiungi"));results.append(r)}requestAnimationFrame(resize)};
+search.addEventListener("input",refresh);brand.addEventListener("change",refresh);
+p.append(field("Cerca materiale",search),field("Produttore / marca",brand),info,results,button("+ Inserisci materiale non in elenco",()=>{a.panel="manual";render()}));refresh();return p
+}
+function manualPanel(a){
+const p=el("div",{className:"panel"}),desc=el("input",{id:"manual-desc-"+a.id,placeholder:"Es. tubo di aerazione",type:"text",maxLength:200,value:a.manualDraft?.description||""}),brand=el("input",{id:"manual-brand-"+a.id,type:"text",maxLength:120,value:a.manualDraft?.brand||""}),code=el("input",{id:"manual-code-"+a.id,type:"text",maxLength:120,value:a.manualDraft?.code||""}),unit=select("manual-unit-"+a.id,UNITS,a.manualDraft?.unit||"pezzi"),err=el("p",{className:"error"});err.hidden=true;
+const preserve=()=>{a.manualDraft={description:desc.value,brand:brand.value,code:code.value,unit:unit.value}};[desc,brand,code].forEach(x=>x.addEventListener("input",preserve));unit.addEventListener("change",preserve);
+const save=button("Aggiungi materiale",()=>{
+const m={description:desc.value.trim(),brand:brand.value.trim(),code:code.value.trim(),unit:unit.value,manual:true};
+let message="";
+if(!m.description||!UNITS.includes(m.unit))message="Inserisci descrizione e unità di misura.";
+else if(CATALOG.some(x=>(m.code&&catalogKey(x.code)===catalogKey(m.code))||(!m.code&&normal(x.description)===normal(m.description)&&(!m.brand||normal(x.brand)===normal(m.brand)))))message="Materiale già presente nel catalogo: selezionalo dall'elenco.";
+else if(!addMaterial(a,m))message="Materiale già aggiunto a questa attività o limite raggiunto.";else a.manualDraft=null;
+if(message){err.textContent=message;err.hidden=false;resize()}
+},"primary");
+const row=el("div",{className:"grid"});row.append(field("Produttore / marca (se noto)",brand),field("Codice (se noto)",code),field("Unità di misura",unit));
+const actions=el("div",{className:"row toolbar"});actions.append(button("Torna alla ricerca",()=>{a.panel="search";render()}),save);
+p.append(field("Descrizione materiale",desc),row,el("p",{className:"small"},"Inserimento manuale — da valutare. Non crea un articolo in magazzino."),err,actions);return p
+}
+function render(){
+const root=$("activities");root.replaceChildren();
+activities.forEach((a,i)=>{
+const n=el("article",{className:"activity"}),head=el("div",{className:"row"});head.append(el("h3",{},"Attività "+(i+1)),button("Rimuovi attività",()=>removeActivity(a)));n.append(head);
+const type=select("type-"+a.id,TYPES,a.type,"Seleziona attività"),desc=el("textarea",{id:"desc-"+a.id,value:a.description,placeholder:"Descrivi il lavoro svolto",maxLength:3000});
+type.required=true;desc.required=true;
+const validate=()=>{type.classList.toggle("invalid",!TYPES.includes(a.type));desc.classList.toggle("invalid",!a.description.trim());type.setAttribute("aria-invalid",String(!TYPES.includes(a.type)));desc.setAttribute("aria-invalid",String(!a.description.trim()));update()};
+type.addEventListener("change",()=>{a.type=type.value;validate()});desc.addEventListener("input",()=>{a.description=desc.value;validate()});
+const fields=el("div",{className:"fields"});fields.append(field("Tipo di attività",type),field("Descrizione del lavoro",desc));n.append(fields);
+const mats=el("div",{className:"materials"});mats.append(el("h4",{},"Materiali (facoltativi)"));
+const list=el("div",{className:"material-list"});if(!a.materials.length)list.append(el("p",{className:"small"},"Nessun materiale indicato."));for(const m of a.materials)list.append(renderMaterial(a,m));mats.append(list);
+const add=button(a.panel?"Chiudi inserimento materiali":"+ Aggiungi materiale",()=>{a.panel=a.panel?"":"search";render();if(a.panel==="search")$("search-"+a.id).focus()});add.disabled=a.materials.length>=MAX_MATERIALS&&!a.panel;mats.append(add);
+if(a.panel==="search")mats.append(searchPanel(a));if(a.panel==="manual")mats.append(manualPanel(a));
+n.append(mats);root.append(n);validate()
+});update()
+}
+$("add-activity").addEventListener("click",()=>{if(!loaded||activities.length>=LIMIT)return;const a={id:++seq,type:"",description:"",materials:[],panel:"",query:""};activities.push(a);render();$("type-"+a.id).focus()});
+render();
+$("refresh-catalog").addEventListener("click",()=>{watch();loadCatalog()});
+// Nessuna trasmissione di dati di attività al modulo. Il catalogo è richiesto
+// per la sola anteprima dopo l'autenticazione e la selezione dell'intervento.
+// In Jotform, only resizing and a deliberately invalid, empty submit are allowed.
+if(window.parent!==window){
+const sdk=document.createElement("script");sdk.src="https://js.jotform.com/JotFormCustomWidget.min.js";
+sdk.onload=()=>{const jf=window.JFCustomWidget;if(!jf)return;jf.subscribe("ready",()=>{ready=true;watch();if(ctx&&!loaded&&!busy)loadCatalog();resize();setInterval(watch,900)});jf.subscribe("submit",()=>{jf.sendSubmit({valid:false,value:""})});};document.head.append(sdk);
+}
+window.addEventListener("resize",resize);
+})();
+</script>
+</body></html>
