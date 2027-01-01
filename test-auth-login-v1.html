@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ORVED – Accesso tecnico TEST V1.3a</title>
+<title>ORVED – Accesso tecnico TEST V1.3b</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -28,7 +28,7 @@ p{margin:6px 0}strong{font-weight:700}
 .result{border:1px solid #d5dce1;border-radius:7px;margin-top:9px;padding:10px;background:#f7f9fa}
 [hidden]{display:none!important}
 @media(max-width:420px){body{padding:4px}main{padding:10px}.row button{flex:1 1 100%}}
-</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.3a</h2>
+</style></head><body><main><h2>ACCESSO TECNICO — TEST V1.3b</h2>
 <div id="login">
 <div class="row"><div id="emailLogin"><label for="email">Email autorizzata</label><input id="email" type="email" required autocomplete="email" maxlength="254" placeholder="nome@dominio.it"></div><div id="rosterLogin" hidden><label for="technician">Seleziona il tuo nome</label><select id="technician"><option value="">Scegli un nominativo</option></select></div><button id="request" type="button">Richiedi codice</button></div>
 <small id="rosterHint" hidden></small>
@@ -160,15 +160,41 @@ async function call(action,params={}){
     return data;
   }finally{clearTimeout(timer);}
 }
-function checkNewSessionDiagnostic(r,s){
+// Non estendere, arrotondare o riscrivere la scadenza del server.
+// In caso di differenza locale fino a 5 secondi, attendere una sola volta
+// prima di applicare nuovamente tutti i controlli stretti. Nessun token
+// viene pubblicato mentre il limite di validità locale non è rispettato.
+const LOCAL_CLOCK_WAIT_MS=5000;
+async function waitForLocalWindow(until,maxMs){
+  if(!Number.isSafeInteger(until))return false;
+  const excess=until-Date.now()-maxMs;
+  if(excess<=0||excess>LOCAL_CLOCK_WAIT_MS)return false;
+  status('Verifica temporale in corso…');
+  await new Promise(resolve=>setTimeout(resolve,excess+50));
+  return true;
+}
+async function checkNewSessionDiagnostic(r,s){
   if(!validToken(s.token))throw authDiagnostic('S1');
-  // Stessa regola di validità della versione precedente, senza tolleranze aggiunte.
+  if(!Number.isSafeInteger(s.until))throw authDiagnostic('S2');
   if(!validExpiry(r,s.until)){
-    if(!Number.isSafeInteger(s.until))throw authDiagnostic('S2');
-    const now=Date.now();
-    if(s.until<=now)throw authDiagnostic('S3');
-    if(s.until>now+MAX_MS)throw authDiagnostic('S4',Math.ceil((s.until-now-MAX_MS)/1000));
-    throw authDiagnostic('S5');
+    if(await waitForLocalWindow(s.until,MAX_MS)){
+      // Dopo l'attesa, conferma al server la stessa sessione e la stessa
+      // scadenza senza un nuovo OTP né un nuovo accesso contabilizzato.
+      if(!validExpiry(r,s.until)){
+        const now=Date.now();
+        if(s.until<=now)throw authDiagnostic('S3');
+        if(s.until>now+MAX_MS)throw authDiagnostic('S4',Math.ceil((s.until-now-MAX_MS)/1000));
+        throw authDiagnostic('S5');
+      }
+      const verified=await call('verificasessione',{token:s.token});
+      if(!verified.ok||!validExpiry(verified,s.until))throw authDiagnostic('S5');
+    }
+    if(!validExpiry(r,s.until)){
+      const now=Date.now();
+      if(s.until<=now)throw authDiagnostic('S3');
+      if(s.until>now+MAX_MS)throw authDiagnostic('S4',Math.ceil((s.until-now-MAX_MS)/1000));
+      throw authDiagnostic('S5');
+    }
   }
 }
 function initWidget(){
@@ -268,7 +294,10 @@ $('enableRoster').onclick=async()=>{
     const r=await call('abilitaelencotecnici',{token:s.token});
     if(!r.ok){status(r.messaggio||'Abilitazione non confermata.','bad');return;}
     const d={token:r.dispositivo,until:r.scadenzaDispositivo};
-    if(r.ambiente!=='TEST'||!deviceDecode(JSON.stringify(d)))throw Error('Abilitazione non valida');
+    if(r.ambiente!=='TEST'||!hex(d.token)||!Number.isSafeInteger(d.until))throw Error('Abilitazione non valida');
+    // Identico controllo anche per il ticket dell'elenco (30 giorni).
+    if(!deviceDecode(JSON.stringify(d)))await waitForLocalWindow(d.until,DEVICE_MS);
+    if(!deviceDecode(JSON.stringify(d)))throw Error('Abilitazione non valida');
     if(!sameSession(s,current())||readDevice()||!saveDevice(d)){
       // Se il contesto è cambiato mentre il server risponde, non conservare il ticket.
       clearDevice(d.token);
@@ -367,7 +396,7 @@ $('enter').onclick=async()=>{
   if(rosterRejected(r,p))return;
   if(!r.ok){status('Accesso non autorizzato. Controlla il codice e la sua validità.','bad');return;}
   const s={token:r.token,until:r.scadenzaSessione};
-  checkNewSessionDiagnostic(r,s);
+  await checkNewSessionDiagnostic(r,s);
   const want=$('remember').checked;
   try{activateSession(s,true);}
   catch(_){try{await call('esci',{token:s.token});}catch(_){}storageFailure();return;}
