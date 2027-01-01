@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ORVED — Tecnici e ore lavorate TEST V1.0a</title>
+<title>ORVED — Tecnici e ore lavorate TEST V1.0b</title>
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;padding:8px;font:15px/1.45 Arial,sans-serif;color:#202b35;background:transparent}
@@ -29,7 +29,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #retry,#refresh{margin-top:8px}[hidden]{display:none!important}
 @media(max-width:350px){body{padding:4px}section{padding:10px}.grid{gap:7px}}
 </style></head>
-<body><main><header><h2>Tecnici e ore lavorate</h2><small>TEST V1.0a · Sola anteprima (invio non abilitato)</small></header>
+<body><main><header><h2>Tecnici e ore lavorate</h2><small>TEST V1.0b · Intervento della giornata</small></header>
 <section>
 <div id="fields" hidden>
 <div class="grid"><div><label for="start">Ora inizio</label><input id="start" type="time" required></div><div><label for="end">Ora fine</label><input id="end" type="time" required></div></div>
@@ -210,10 +210,8 @@ JFCustomWidget.subscribe('ready',()=>{
 JFCustomWidget.subscribe('submit',()=>{
   try{
     watch();const d=draft(),valid=!!d&&!!signed&&signedRaw===JSON.stringify(d)&&same(ctx,readCtx());
-    // V1.0a: anteprima del widget soltanto. L'importatore non archivia ancora
-    // le presenze e le pause individuali; nessun invio deve essere autorizzato.
-    notice(valid?'Anteprima TEST: invio non abilitato fino all’aggiornamento dell’importatore.':'Completa e verifica tecnici e ore. Invio TEST non ancora abilitato.','bad');
-    JFCustomWidget.sendSubmit({valid:false,value:''});
+    if(!valid)notice('Completa e verifica tecnici e ore prima di inviare.','bad');
+    JFCustomWidget.sendSubmit({valid,value:valid?signed:''});
   }catch(_){storageFailure();JFCustomWidget.sendSubmit({valid:false,value:''});}
 });
 })();
